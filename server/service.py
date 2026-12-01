@@ -13,7 +13,7 @@ from rpc import Reply, Request, Route, RpcError
 from system_metrics import snapshot
 from listeners import snapshot as listening_ports
 
-VERSION = '1.21.0'
+VERSION = '1.21.1'
 
 
 def session(connection, request):

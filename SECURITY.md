@@ -54,7 +54,7 @@ Recovery backups use a separate user passphrase (PBKDF2-HMAC-SHA256, 600,000 ite
 16-byte random salt) and AES-256-GCM with fresh 12-byte nonces and authenticated format
 metadata. Only ciphertext envelopes go to the SSH server. `authenticator.read` and
 `authenticator.write` are separately enforced capabilities. The server independently retains up
-to 30 immutable automatic backups and 30 manual snapshots. A missing password cannot be
+to 500 immutable automatic backups and 500 manual snapshots. A missing password cannot be
 recovered. SSH credentials must remain recoverable independently of the lost phone.
 Historical backups retain deleted accounts and earlier passphrases until aged out.
 A malicious server can delete/replay snapshots; ciphertext authentication does not prove

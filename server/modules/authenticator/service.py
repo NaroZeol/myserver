@@ -8,8 +8,8 @@ from database import now
 from rpc import Reply, Route, RpcError
 
 CAPABILITIES = {'authenticator.read', 'authenticator.write'}
-KEEP = 30
-KEEP_SNAPSHOTS = 30
+KEEP = 500
+KEEP_SNAPSHOTS = 500
 MAX_CIPHERTEXT = 64 * 1024 + 16
 
 

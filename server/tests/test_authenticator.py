@@ -14,8 +14,9 @@ SNAPSHOTS = '/authenticator/snapshots'
 
 def envelope(n=1):
     enc = lambda b: base64.b64encode(b).decode('ascii')
+    marker = n.to_bytes(4, 'big')
     return dict(version=1, kdf='PBKDF2-HMAC-SHA256', iterations=600000,
-                salt=enc(bytes(16)), nonce=enc(bytes([n]) * 12), ciphertext=enc(bytes([n]) * 64))
+                salt=enc(bytes(16)), nonce=enc(marker * 3), ciphertext=enc(marker * 16))
 
 
 def test_backup_roundtrip_and_permissions(rpc, database):
