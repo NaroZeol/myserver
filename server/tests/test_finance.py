@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 import uuid
 
 import pytest
@@ -507,3 +507,45 @@ def test_shared_catalog_presets_are_accepted_without_creating_default_accounts(c
             name=entry['name'] + '测试', kind=entry['kind'], brand=entry['id']))
         assert result['status'] in (200, 201), entry['id']
     assert call()['body']['latest'] is None
+
+
+def test_trend_preserves_recorded_values_and_distinguishes_gaps(call):
+    parts = [
+        dict(id='cash', name='美元活期', currency='USD', rate='7.2', native_assets=10000),
+        dict(id='fund', name='港元基金', currency='HKD', rate='0.9', native_assets=2000),
+    ]
+    row = dict(sourceId='wechat', assets=0, liabilities=0, currency='USD',
+               rate='7.2', native_liabilities=1000, items=parts)
+    assert put(call, dict(date='2026-10-15', mode='sources', fx_version=1, rows=[row]), 'first')['status'] == 201
+    assert put(call, dict(date='2026-10-16'), 'total')['status'] == 201
+    row['items'] = [dict(parts[0], name='美元储蓄', rate='7.1', native_assets=0)]
+    row['native_liabilities'] = 0
+    assert put(call, dict(date='2026-10-17', mode='sources', fx_version=1, rows=[row]), 'changed')['status'] == 201
+    assert put(call, dict(mode='sources', fx_version=1,
+                          rows=[dict(sourceId='cmb', assets=100, liabilities=0)]), 'other')['status'] == 201
+
+    base = '/finance/trends/wechat'
+    assert call(base, capabilities=('system.read',))['status'] == 403
+    assert call(base + '?item=bad%20id')['status'] == 400
+    values = call(base, capabilities=('finance.read',))['body']['points']
+    assert [(point['id'], point['amount']) for point in values] == [
+        ('other', None), ('changed', 0), ('total', None), ('first', 66600)]
+    assert values[-1]['native'] == {'USD': 9000, 'HKD': 2000}
+    cash = call(base + '?item=cash&through=2026-10-17')['body']['points']
+    assert [(point['amount'], point.get('native')) for point in cash] == [
+        (0, {'USD': 0}), (None, None), (72000, {'USD': 10000})]
+    fund = call(base + '?item=fund&before=2026-10-16')['body']['points']
+    assert [(point['id'], point['amount']) for point in fund] == [('first', 1800)]
+
+
+def test_trend_pages_dates_without_overlap(call, database):
+    dates = [(date(2026, 10, 18) - timedelta(days=offset)).isoformat() for offset in range(501)]
+    with connect(database) as connection, connection:
+        connection.executemany('INSERT INTO finance_snapshots VALUES(?,?,?,?,?,?,?,?)',
+                               [(f'r{offset}', day, 'total', 0, 0, None, '', day)
+                                for offset, day in enumerate(dates)])
+    path = '/finance/trends/wechat'
+    first = call(path)['body']
+    assert first['has_more'] and [point['date'] for point in first['points']] == dates[:500]
+    older = call(path + '?before=' + first['points'][-1]['date'])['body']
+    assert older == dict(points=[dict(id='r500', date=dates[-1], amount=None)], has_more=False)

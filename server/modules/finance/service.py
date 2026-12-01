@@ -72,6 +72,7 @@ def routes():
             Route('finance.read', 'GET', '/finance/rates', get_rates),
             Route('finance.read', 'GET', '/finance/snapshots', history),
             Route('finance.read', 'GET', '/finance/snapshots/' + ident, detail),
+            Route('finance.read', 'GET', '/finance/trends/' + ident, trend),
             Route('finance.write', 'PUT', '/finance/snapshots/' + ident, save_snapshot),
             Route('finance.write', 'DELETE', '/finance/snapshots/' + ident, delete_snapshot),
             Route('finance.write', 'PUT', '/finance/sources/' + ident, save_source),
@@ -231,6 +232,41 @@ def detail(connection, request):
     if row is None:
         raise RpcError('记录不存在', 404)
     return Reply(snapshot_dict(row))
+
+
+def trend(connection, request):
+    source_id = request.params['ident']
+    item_id = identifier(request.query['item']) if 'item' in request.query else None
+    through = day(request.query.get('through', today().isoformat())).isoformat()
+    before = day(request.query['before']).isoformat() if 'before' in request.query else None
+    limit = 500
+    records = connection.execute('''SELECT id,date,rows FROM finance_snapshots
+        WHERE date<=? AND date<? ORDER BY date DESC LIMIT ?''',
+        (through, before or '2101-01-01', limit + 1))
+    points = []
+    for record in records:
+        if len(points) == limit:
+            return Reply(dict(points=points, has_more=True))
+        account = next((row for row in json.loads(record['rows'] or '[]')
+                        if row['sourceId'] == source_id), None)
+        value = account
+        if account is not None and item_id is not None:
+            value = next((item for item in account.get('items') or [] if item['id'] == item_id), None)
+        point = dict(id=record['id'], date=record['date'], amount=None)
+        if value is not None:
+            currency = value.get('currency', 'CNY')
+            positions = value.get('items') or [value]
+            native = {}
+            for position in positions:
+                code = position.get('currency', currency)
+                native[code] = native.get(code, 0) + position.get('native_assets', position['assets'])
+            liability = value.get('native_liabilities', value.get('liabilities', 0))
+            if liability:
+                native[currency] = native.get(currency, 0) - liability
+            point.update(amount=value['assets'] - value.get('liabilities', 0),
+                         native={code: amount for code, amount in native.items() if code != 'CNY'})
+        points.append(point)
+    return Reply(dict(points=points, has_more=False))
 
 
 def normalize_snapshot(payload, connection, historical_rows=None):
