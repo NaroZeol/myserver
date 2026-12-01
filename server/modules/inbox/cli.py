@@ -107,6 +107,7 @@ def put(args, database):
                     offset += length
         result = call(database, '/inbox/uploads/' + data['id'] + '/commit', 'POST')
         print(json.dumps(result['item'], ensure_ascii=False, indent=2))
+        return result['item']
     except BaseException:
         with suppress(RpcError):
             call(database, '/inbox/uploads/' + data['id'], 'DELETE')

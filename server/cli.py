@@ -48,6 +48,8 @@ def main():
     unpack.add_argument('directory', type=Path)
     from modules.inbox.cli import configure, run
     configure(commands.add_parser('inbox', help='Private cross-device inbox'))
+    import updates
+    updates.configure(commands.add_parser('updates', help='Owner-published Android updates'))
     args = parser.parse_args()
     path = database_path()
     os.umask(0o077)
@@ -66,7 +68,10 @@ def main():
     else:
         from rpc import RpcError
         try:
-            run(args, path)
+            if args.command == 'updates':
+                updates.run(args, path)
+            else:
+                run(args, path)
         except (RpcError, OSError, ValueError) as error:
             parser.exit(1, str(error) + '\n')
         return

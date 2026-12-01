@@ -37,6 +37,8 @@ def initialize(path):
             raise RuntimeError('数据库版本高于当前程序，请更新服务端')
         connection.execute('PRAGMA journal_mode=WAL')
         modules.initialize(connection)
+        import updates
+        updates.initialize(connection)
         if version == 0:
             with connection:
                 # SSH authenticates devices; obsolete web credentials have no role in this schema.

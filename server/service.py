@@ -7,11 +7,13 @@ from urllib.parse import urlsplit, parse_qs
 
 from database import connect
 import modules
+from modules import gazette
+import updates
 from rpc import Reply, Request, Route, RpcError
 from system_metrics import snapshot
 from listeners import snapshot as listening_ports
 
-VERSION = '1.12.0'
+VERSION = '1.21.0'
 
 
 def session(connection, request):
@@ -49,7 +51,8 @@ def prepare(value, capabilities, database):
         raise ValueError('请求内容必须是 JSON 对象')
     granted = frozenset(capabilities) & modules.capabilities()
     routes = [Route(None, 'GET', r'/session', session), Route('system.read', 'GET', r'/system', system_status),
-              Route('system.read', 'GET', r'/system/listeners', system_listeners)] + modules.routes()
+              Route('system.read', 'GET', r'/system/listeners', system_listeners),
+              Route('system.read', 'GET', r'/system/updates', updates.catalog)] + modules.routes() + gazette.routes()
     for route in routes:
         match = re.fullmatch(route.pattern, url.path)
         if route.method == method and match:
@@ -65,7 +68,10 @@ def handle(value, capabilities, database):
         handler, request = prepare(value, capabilities, database)
         with connect(database) as connection:
             result = handler(connection, request)
-        return dict(status=result.status, body=result.body)
+        reply = dict(status=result.status, body=result.body)
+        if result.headers:
+            reply['headers'] = result.headers
+        return reply
     except RpcError as error:
         return dict(status=error.status, body=dict(error=str(error)))
     except (ValueError, UnicodeError):

@@ -402,6 +402,9 @@ def delete(connection, request):
 def remove(connection, request, ready):
     item_id = ident(request.params['ident'])
     with locked(request.database) as directory:
+        import updates
+        if updates.pinned(connection, item_id):
+            raise RpcError('这是已发布的应用更新，请先在服务器撤回发布再删除', 409)
         row = connection.execute('SELECT state FROM inbox_items WHERE id=?', (item_id,)).fetchone()
         if not row:
             return Reply(dict(ok=True))

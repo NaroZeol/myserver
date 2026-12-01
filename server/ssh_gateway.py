@@ -59,19 +59,24 @@ def process_transfer(device_id, source, output):
     try:
         with authorized_operation(device_id) as record:
             from database import connect
-            from modules.inbox.service import transfer, transfer_header
             raw = source.readline(8193)
             if len(raw) > 8192 or not raw.endswith(b'\n'):
                 raise RpcError('传输头过大或不完整')
-            data = transfer_header(json.loads(raw, parse_constant=reject_constant))
-            required = 'inbox.write' if data['op'] == 'upload' else 'inbox.read'
+            value = json.loads(raw, parse_constant=reject_constant)
+            is_update = isinstance(value, dict) and value.get('op') == 'update-download'
+            if is_update:
+                from updates import transfer, transfer_header
+            else:
+                from modules.inbox.service import transfer, transfer_header
+            data = transfer_header(value)
+            required = 'system.read' if is_update else 'inbox.write' if data['op'] == 'upload' else 'inbox.read'
             if required not in record['capabilities']:
                 raise RpcError('这台设备没有此功能的权限', 403)
             def reply(body):
                 nonlocal download_started
                 output.write(encode(dict(status=200, body=body)))
                 output.flush()
-                if data['op'] == 'download':
+                if data['op'] in ('download', 'update-download'):
                     download_started = True
             with connect(database_path()) as connection:
                 transfer(connection, database_path(), data, source, output, reply)

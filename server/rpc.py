@@ -14,6 +14,7 @@ class RpcError(Exception):
 class Reply:
     body: dict
     status: int = 200
+    headers: dict | None = None
 
 
 @dataclass(frozen=True)

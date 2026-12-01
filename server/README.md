@@ -2,11 +2,13 @@
 
 [返回项目](../README.md) · [想法模块](modules/thoughts/README.md)
 
-App 通过 SSH 执行受限命令，网关验证设备与权限后直接调用业务模块；文件经独立二进制通道分块传输。常规访问不需要常驻 API 进程。电脑端可用命令临时开启仅监听本机的收件箱管理页，见[收件箱使用说明](../docs/inbox.md)。系统状态、公共数据库与备份独立于想法模块。
+App 通过 SSH 执行受限命令，网关验证设备与权限后直接调用业务模块；文件经独立二进制通道分块传输。常规访问不需要常驻 API 进程。电脑端可用命令临时开启仅监听本机的收件箱管理页，见[收件箱使用说明](../docs/inbox.md)。[财务模块](../docs/finance.md)将来源、资产快照和提醒设置保存于同一数据库，使用独立的 `finance.read` / `finance.write` 权限。系统状态、公共数据库与备份独立于想法模块。
 
 ## 部署
 
 需要 Linux、Python 3.10+、OpenSSH、systemd 与 `flock`。运行时只使用 Python 标准库，不需要 pip。App 使用现有 SSH 端口；SSH 账户与部署账户相同。
+
+财务自动汇率需要服务器能通过 HTTPS 访问 `api.frankfurter.dev`，无需 API Key。汇率缓存与快照保存在同一数据库；接口不可用时仍可使用缓存或手动汇率，见[财务说明](../docs/finance.md)。
 
 在开发电脑上，从仓库根目录运行：
 
@@ -29,6 +31,8 @@ loginctl show-user "$USER" -p Linger
 ```
 
 若结果为 `Linger=no`，由管理员执行一次 `sudo loginctl enable-linger 用户名`。不要以 sudo 运行激活脚本。安装系统软件及修改防火墙仍属于系统管理操作。
+
+应用更新可作为独立于 GitHub Actions 的发布来源：`updates publish APK MANIFEST` 发布，`updates list` 查看，`updates withdraw SHA256_ID` 撤回。目录和安装包使用现有 SSH 与 `system.read` 权限读取，文件纳入完整备份。操作步骤见 [App 更新](../docs/app-updates.md)。
 
 ## 运行目录
 
@@ -76,6 +80,29 @@ journalctl --user -u myserver-publish.service -u myserver-backup.service -n 50
 
 每个 SSH exec 通道只收发一行 UTF-8 JSON。请求上限 140 KiB，响应上限 16 MiB，请求最长 45 秒。设备权限来自服务端登记文件，每次请求还会检查 `authorized_keys`，不创建登录会话。
 
+### 技术广度报刊
+
+App 使用已有的 `system.read` 权限，通过 SSH 读取 `/api/gazette/latest`、`/api/gazette/index` 与 `/api/gazette/issues/YYYY-MM-DD`。如需在服务器本机用 HTTP 读取相同的 GET 路径，可运行以下命令。
+
+```sh
+cd ~/.local/share/myserver/app
+python3 -S -m modules.gazette.http_api --port 8766
+curl -i http://127.0.0.1:8766/api/gazette/latest
+```
+
+`GAZETTE_BASE_URL` 默认为 `https://narozeol.github.io/daily-tech-gazette/public`，`GAZETTE_CACHE_TTL_SECONDS` 默认为 `3600`。SSH 通常不继承登录环境变量，可在运行根目录的 `config/gazette.json` 写入以下配置。HTTP 与 SSH 使用相同的配置优先级及磁盘缓存。
+
+```json
+{
+  "base_url": "https://narozeol.github.io/daily-tech-gazette/public",
+  "cache_ttl_seconds": 3600
+}
+```
+
+每次回源最多 5 秒。同一资源的并发回源请求合并。过期缓存可在上游失败时继续返回，由 HTTP 响应头或 RPC 的 `headers` 字段标记 `X-Gazette-Cache: STALE`。参见 [报刊发布指南](../daily-tech-gazette/README.md)。
+
+### 其他协议约定
+
 上述限制用于元数据 RPC。收件箱文件通道先交换有界 JSON 头，再流式传输最多 4 MiB 原始字节，块级超时 90 秒；同一 SSH 连接可打开多个通道，重连后查询已确认偏移继续。文件不编码进 RPC JSON。
 
 ```json
@@ -95,3 +122,5 @@ python3 -m venv .venv
 ```
 
 本地开发设置 `MYSERVER_DATABASE` 指向测试数据库，运行 `python3 -S server/cli.py init` 和 `check`。测试包含不加载第三方包且禁止网络连接的网关子进程，以及部署失败回滚；Android CI 在临时 SSH 服务器上验证实际 App 协议。
+
+验证器的备份由 `modules/authenticator` 保存，仅接收客户端加密的信封。权限为 `authenticator.read` / `authenticator.write`。SQLite 分别保留最近 30 份自动备份和 30 份手动快照。详见 [验证器说明](../docs/authenticator.md)。

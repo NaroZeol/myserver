@@ -1,0 +1,1078 @@
+[
+  {
+    "id": "alipay",
+    "name": "支付宝",
+    "kind": "wallet",
+    "color": "#1677FF",
+    "tint": "#EDF4FF",
+    "aliases": [
+      "Alipay"
+    ]
+  },
+  {
+    "id": "wechat",
+    "name": "微信",
+    "kind": "wallet",
+    "color": "#07A94B",
+    "tint": "#ECF8EF",
+    "aliases": [
+      "微信支付",
+      "WeChat",
+      "WeChat Pay"
+    ]
+  },
+  {
+    "id": "icbc",
+    "name": "工商银行",
+    "kind": "bank",
+    "color": "#E60013",
+    "tint": "#FFF0F1",
+    "aliases": [
+      "中国工商银行",
+      "工行",
+      "ICBC"
+    ]
+  },
+  {
+    "id": "abc",
+    "name": "农业银行",
+    "kind": "bank",
+    "color": "#008568",
+    "tint": "#EDF7F2",
+    "aliases": [
+      "中国农业银行",
+      "农行",
+      "ABC"
+    ]
+  },
+  {
+    "id": "boc",
+    "name": "中国银行",
+    "kind": "bank",
+    "color": "#B81C22",
+    "tint": "#FBEFF0",
+    "aliases": [
+      "中行",
+      "BOC",
+      "Bank of China"
+    ]
+  },
+  {
+    "id": "ccb",
+    "name": "建设银行",
+    "kind": "bank",
+    "color": "#0066B3",
+    "tint": "#EDF4FA",
+    "aliases": [
+      "中国建设银行",
+      "建行",
+      "CCB"
+    ]
+  },
+  {
+    "id": "bocom",
+    "name": "交通银行",
+    "kind": "bank",
+    "color": "#003A78",
+    "tint": "#EEF2F8",
+    "aliases": [
+      "交行",
+      "BOCOM",
+      "BCM",
+      "Bank of Communications"
+    ]
+  },
+  {
+    "id": "psbc",
+    "name": "邮储银行",
+    "kind": "bank",
+    "color": "#008B54",
+    "tint": "#EDF7F1",
+    "aliases": [
+      "中国邮政储蓄银行",
+      "邮政储蓄银行",
+      "中国邮政",
+      "邮政银行",
+      "邮储",
+      "PSBC"
+    ]
+  },
+  {
+    "id": "cmb",
+    "name": "招商银行",
+    "kind": "bank",
+    "color": "#D9222A",
+    "tint": "#FEF0F1",
+    "aliases": [
+      "招行",
+      "CMB",
+      "China Merchants Bank"
+    ]
+  },
+  {
+    "id": "citic",
+    "name": "中信银行",
+    "kind": "bank",
+    "color": "#D7000F",
+    "tint": "#FFF0F1",
+    "aliases": [
+      "中国中信银行",
+      "中信",
+      "CITIC",
+      "CNCB"
+    ]
+  },
+  {
+    "id": "spdb",
+    "name": "浦发银行",
+    "kind": "bank",
+    "color": "#004A80",
+    "tint": "#EEF4F9",
+    "aliases": [
+      "上海浦东发展银行",
+      "浦东发展银行",
+      "浦发",
+      "SPDB",
+      "SPD"
+    ]
+  },
+  {
+    "id": "cib",
+    "name": "兴业银行",
+    "kind": "bank",
+    "color": "#004B8D",
+    "tint": "#EEF4FA",
+    "aliases": [
+      "兴业",
+      "CIB"
+    ]
+  },
+  {
+    "id": "cmbc",
+    "name": "民生银行",
+    "kind": "bank",
+    "color": "#007867",
+    "tint": "#EEF7F3",
+    "aliases": [
+      "中国民生银行",
+      "民生",
+      "CMBC"
+    ]
+  },
+  {
+    "id": "ceb",
+    "name": "光大银行",
+    "kind": "bank",
+    "color": "#7C287C",
+    "tint": "#F7F0F7",
+    "aliases": [
+      "中国光大银行",
+      "光大",
+      "CEB"
+    ]
+  },
+  {
+    "id": "pab",
+    "name": "平安银行",
+    "kind": "bank",
+    "color": "#F58220",
+    "tint": "#FFF4E9",
+    "aliases": [
+      "平安",
+      "PAB",
+      "Ping An Bank"
+    ]
+  },
+  {
+    "id": "cgb",
+    "name": "广发银行",
+    "kind": "bank",
+    "color": "#D92029",
+    "tint": "#FFF0F1",
+    "aliases": [
+      "广东发展银行",
+      "广发",
+      "CGB"
+    ]
+  },
+  {
+    "id": "hxb",
+    "name": "华夏银行",
+    "kind": "bank",
+    "color": "#D71920",
+    "tint": "#FFF0F1",
+    "aliases": [
+      "华夏",
+      "HXB"
+    ]
+  },
+  {
+    "id": "bob",
+    "name": "北京银行",
+    "kind": "bank",
+    "color": "#D71820",
+    "tint": "#FFF0F1",
+    "aliases": [
+      "北京银行股份有限公司",
+      "BOB",
+      "Bank of Beijing"
+    ]
+  },
+  {
+    "id": "zabank",
+    "name": "众安银行",
+    "kind": "bank",
+    "color": "#00C7A0",
+    "tint": "#E8FAF5",
+    "aliases": [
+      "ZA Bank",
+      "ZA",
+      "众安",
+      "眾安銀行",
+      "众安銀行",
+      "眾安",
+      "ZA銀行"
+    ]
+  },
+  {
+    "id": "hsbc",
+    "name": "汇丰银行",
+    "kind": "bank",
+    "color": "#DB0011",
+    "tint": "#FFF0F2",
+    "aliases": [
+      "HSBC",
+      "汇丰",
+      "滙豐銀行",
+      "匯豐銀行",
+      "滙豐",
+      "匯豐",
+      "汇丰香港",
+      "香港汇丰",
+      "HSBC HK",
+      "HSBC Hong Kong"
+    ]
+  },
+  {
+    "id": "eastmoney",
+    "name": "东方财富",
+    "kind": "investment",
+    "color": "#F57918",
+    "tint": "#FFF3E8",
+    "file": "eastmoney.ico",
+    "aliases": [
+      "东方财富证券",
+      "东财",
+      "Eastmoney"
+    ]
+  },
+  {
+    "id": "binance",
+    "name": "币安",
+    "kind": "investment",
+    "color": "#C99B12",
+    "tint": "#FCF6E5",
+    "aliases": [
+      "Binance"
+    ]
+  },
+  {
+    "id": "schwab",
+    "name": "嘉信证券",
+    "kind": "investment",
+    "color": "#009DDB",
+    "tint": "#EAF7FC",
+    "aliases": [
+      "嘉信理财",
+      "嘉信理財",
+      "嘉信證券",
+      "嘉信",
+      "Schwab",
+      "Charles Schwab",
+      "Charles Schwab & Co.",
+      "Charles Schwab Corporation"
+    ]
+  },
+  {
+    "id": "hangseng",
+    "name": "恒生银行",
+    "kind": "bank",
+    "color": "#00833E",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "恒生",
+      "恒生銀行",
+      "Hang Seng",
+      "Hang Seng Bank"
+    ],
+    "website": "https://www.hangseng.com/"
+  },
+  {
+    "id": "standardchartered",
+    "name": "渣打银行",
+    "kind": "bank",
+    "color": "#0473EA",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "渣打",
+      "渣打銀行",
+      "Standard Chartered",
+      "SC Bank"
+    ],
+    "website": "https://www.sc.com/hk/"
+  },
+  {
+    "id": "bochk",
+    "name": "中银香港",
+    "kind": "bank",
+    "color": "#B81C22",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "中銀香港",
+      "中国银行香港",
+      "中國銀行香港",
+      "BOCHK",
+      "BOC HK"
+    ],
+    "website": "https://www.bochk.com/"
+  },
+  {
+    "id": "dbs",
+    "name": "星展银行",
+    "kind": "bank",
+    "color": "#D71920",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "星展",
+      "星展銀行",
+      "DBS",
+      "DBS Bank"
+    ],
+    "website": "https://www.dbs.com.hk/"
+  },
+  {
+    "id": "bea",
+    "name": "东亚银行",
+    "kind": "bank",
+    "color": "#C8102E",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "东亚",
+      "東亞銀行",
+      "BEA",
+      "Bank of East Asia"
+    ],
+    "website": "https://www.hkbea.com/"
+  },
+  {
+    "id": "chase",
+    "name": "大通银行",
+    "kind": "bank",
+    "color": "#117ACA",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "摩根大通",
+      "大通",
+      "Chase",
+      "JPMorgan Chase"
+    ],
+    "website": "https://www.chase.com/"
+  },
+  {
+    "id": "bofa",
+    "name": "美国银行",
+    "kind": "bank",
+    "color": "#E31837",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "美银",
+      "美國銀行",
+      "Bank of America",
+      "BofA",
+      "BOA"
+    ],
+    "website": "https://www.bankofamerica.com/"
+  },
+  {
+    "id": "citi",
+    "name": "花旗银行",
+    "kind": "bank",
+    "color": "#056DAE",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "花旗",
+      "花旗銀行",
+      "Citi",
+      "Citibank"
+    ],
+    "website": "https://www.citi.com/"
+  },
+  {
+    "id": "ibkr",
+    "name": "盈透证券",
+    "kind": "investment",
+    "color": "#D71920",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "盈透",
+      "盈透證券",
+      "IBKR",
+      "Interactive Brokers"
+    ],
+    "website": "https://www.interactivebrokers.com/"
+  },
+  {
+    "id": "futu",
+    "name": "富途证券",
+    "kind": "investment",
+    "color": "#FF6900",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "富途",
+      "富途牛牛",
+      "富途證券",
+      "Futu",
+      "Futubull",
+      "moomoo"
+    ],
+    "website": "https://www.futuhk.com/"
+  },
+  {
+    "id": "tiger",
+    "name": "老虎证券",
+    "kind": "investment",
+    "color": "#D5A300",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "老虎",
+      "老虎證券",
+      "Tiger",
+      "Tiger Brokers",
+      "Tiger Trade"
+    ],
+    "website": "https://www.itiger.com/"
+  },
+  {
+    "id": "longbridge",
+    "name": "长桥证券",
+    "kind": "investment",
+    "color": "#1454FF",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "长桥",
+      "長橋證券",
+      "Longbridge",
+      "Long Bridge"
+    ],
+    "website": "https://longbridge.com/"
+  },
+  {
+    "id": "fidelity",
+    "name": "富达投资",
+    "kind": "investment",
+    "color": "#28782A",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "富达",
+      "富達",
+      "Fidelity",
+      "Fidelity Investments"
+    ],
+    "website": "https://www.fidelity.com/"
+  },
+  {
+    "id": "vanguard",
+    "name": "先锋领航",
+    "kind": "investment",
+    "color": "#96151D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "领航",
+      "先鋒領航",
+      "Vanguard"
+    ],
+    "website": "https://investor.vanguard.com/"
+  },
+  {
+    "id": "robinhood",
+    "name": "Robinhood",
+    "kind": "investment",
+    "color": "#009D50",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "罗宾汉",
+      "Robin Hood",
+      "RH"
+    ],
+    "website": "https://robinhood.com/"
+  },
+  {
+    "id": "wise",
+    "name": "Wise",
+    "kind": "wallet",
+    "color": "#2E6240",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "TransferWise",
+      "Wise账户"
+    ],
+    "website": "https://wise.com/"
+  },
+  {
+    "id": "paypal",
+    "name": "PayPal",
+    "kind": "wallet",
+    "color": "#003087",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "贝宝",
+      "貝寶",
+      "Pay Pal"
+    ],
+    "website": "https://www.paypal.com/"
+  },
+  {
+    "id": "okx",
+    "name": "欧易",
+    "kind": "investment",
+    "color": "#202020",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "欧易交易所",
+      "歐易",
+      "OKX",
+      "OKEx"
+    ],
+    "website": "https://www.okx.com/"
+  },
+  {
+    "id": "coinbase",
+    "name": "Coinbase",
+    "kind": "investment",
+    "color": "#0052FF",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "Coinbase Exchange",
+      "Coinbase钱包"
+    ],
+    "website": "https://www.coinbase.com/"
+  },
+  {
+    "id": "kraken",
+    "name": "Kraken",
+    "kind": "investment",
+    "color": "#5741D9",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "Kraken Exchange",
+      "海妖"
+    ],
+    "website": "https://www.kraken.com/"
+  },
+  {
+    "id": "citics",
+    "name": "中信证券",
+    "kind": "investment",
+    "color": "#C61B22",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "中信證券",
+      "CITIC Securities"
+    ],
+    "website": "https://www.cs.ecitic.com/"
+  },
+  {
+    "id": "htsc",
+    "name": "华泰证券",
+    "kind": "investment",
+    "color": "#D82228",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "华泰",
+      "華泰證券",
+      "Huatai",
+      "HTSC",
+      "涨乐财富通"
+    ],
+    "website": "https://www.htsc.com.cn/"
+  },
+  {
+    "id": "pingansec",
+    "name": "平安证券",
+    "kind": "investment",
+    "color": "#F58220",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "平安證券",
+      "Ping An Securities",
+      "平安证券账户"
+    ],
+    "website": "https://stock.pingan.com/"
+  },
+  {
+    "id": "nbcb",
+    "name": "宁波银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "宁波",
+      "寧波銀行",
+      "NBCB"
+    ],
+    "website": "https://www.nbcb.com.cn/"
+  },
+  {
+    "id": "bosc",
+    "name": "上海银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "上海銀行",
+      "Bank of Shanghai",
+      "BOSC"
+    ],
+    "website": "https://www.bosc.cn/"
+  },
+  {
+    "id": "jsb",
+    "name": "江苏银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "江苏",
+      "江蘇銀行",
+      "JSB",
+      "Bank of Jiangsu"
+    ],
+    "website": "https://www.jsbchina.cn/"
+  },
+  {
+    "id": "njcb",
+    "name": "南京银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "南京",
+      "南京銀行",
+      "NJCB"
+    ],
+    "website": "https://www.njcb.com.cn/"
+  },
+  {
+    "id": "hzcb",
+    "name": "杭州银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "杭州",
+      "杭州銀行",
+      "HZCB"
+    ],
+    "website": "https://www.hzbank.com.cn/"
+  },
+  {
+    "id": "cdcb",
+    "name": "成都银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "成都",
+      "成都銀行",
+      "CDCB"
+    ],
+    "website": "https://www.bocd.com.cn/"
+  },
+  {
+    "id": "cscb",
+    "name": "长沙银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "长沙",
+      "長沙銀行",
+      "CSCB"
+    ],
+    "website": "https://www.cscb.cn/"
+  },
+  {
+    "id": "srcb",
+    "name": "上海农商银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "上海农商",
+      "上海農商銀行",
+      "SRCB"
+    ],
+    "website": "https://www.srcb.com/"
+  },
+  {
+    "id": "szrcb",
+    "name": "深圳农商银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "深圳农商",
+      "深圳農商銀行",
+      "SZRCB"
+    ],
+    "website": "https://www.4001961200.com/"
+  },
+  {
+    "id": "czb",
+    "name": "浙商银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "浙商",
+      "浙商銀行",
+      "CZBank",
+      "CZB"
+    ],
+    "website": "https://www.czbank.com/"
+  },
+  {
+    "id": "egbank",
+    "name": "恒丰银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "恒丰",
+      "恆豐銀行",
+      "Evergrowing Bank",
+      "Hengfeng"
+    ],
+    "website": "https://www.hfbank.com.cn/"
+  },
+  {
+    "id": "cbhb",
+    "name": "渤海银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "渤海",
+      "渤海銀行",
+      "Bohai Bank",
+      "CBHB"
+    ],
+    "website": "https://www.cbhb.com.cn/"
+  },
+  {
+    "id": "webank",
+    "name": "微众银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "微众",
+      "微眾銀行",
+      "WeBank",
+      "微众银行账户"
+    ],
+    "website": "https://www.webank.com/"
+  },
+  {
+    "id": "mybank",
+    "name": "网商银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "网商",
+      "網商銀行",
+      "MYbank"
+    ],
+    "website": "https://www.mybank.cn/"
+  },
+  {
+    "id": "aibank",
+    "name": "百信银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "百信",
+      "百信銀行",
+      "aiBank"
+    ],
+    "website": "https://www.aibank.com/"
+  },
+  {
+    "id": "cqcb",
+    "name": "重庆银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "重庆",
+      "重慶銀行",
+      "Bank of Chongqing",
+      "CQCB"
+    ],
+    "website": "https://www.cqcbank.com/"
+  },
+  {
+    "id": "cncbi",
+    "name": "中信银行国际",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "信银国际",
+      "信銀國際",
+      "中信銀行國際",
+      "CNCBI",
+      "China CITIC Bank International"
+    ],
+    "website": "https://www.cncbinternational.com/"
+  },
+  {
+    "id": "ncb",
+    "name": "南洋商业银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "南商",
+      "南洋商業銀行",
+      "NCB",
+      "Nanyang Commercial Bank"
+    ],
+    "website": "https://www.ncb.com.hk/"
+  },
+  {
+    "id": "welab",
+    "name": "汇立银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "汇立",
+      "匯立銀行",
+      "WeLab",
+      "WeLab Bank"
+    ],
+    "website": "https://www.welab.bank/"
+  },
+  {
+    "id": "antbank",
+    "name": "蚂蚁银行",
+    "kind": "bank",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "蚂蚁香港",
+      "螞蟻銀行",
+      "Ant Bank",
+      "Ant Bank Hong Kong"
+    ],
+    "website": "https://www.antbank.hk/"
+  },
+  {
+    "id": "gfs",
+    "name": "广发证券",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "广发证券账户",
+      "廣發證券",
+      "GF Securities",
+      "GFS"
+    ],
+    "website": "https://www.gf.com.cn/"
+  },
+  {
+    "id": "guosen",
+    "name": "国信证券",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "国信",
+      "國信證券",
+      "Guosen Securities"
+    ],
+    "website": "https://www.guosen.com.cn/"
+  },
+  {
+    "id": "cicc",
+    "name": "中金公司",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "中金",
+      "中国国际金融",
+      "中國國際金融",
+      "CICC"
+    ],
+    "website": "https://www.cicc.com/"
+  },
+  {
+    "id": "cms",
+    "name": "招商证券",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "招商證券",
+      "China Merchants Securities",
+      "CMS"
+    ],
+    "website": "https://www.cmschina.com/"
+  },
+  {
+    "id": "sinolink",
+    "name": "国金证券",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "国金",
+      "國金證券",
+      "Sinolink Securities"
+    ],
+    "website": "https://www.gjzq.com.cn/"
+  },
+  {
+    "id": "xyzq",
+    "name": "兴业证券",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "兴业证券账户",
+      "興業證券",
+      "Industrial Securities",
+      "XYZQ"
+    ],
+    "website": "https://www.xyzq.com.cn/"
+  },
+  {
+    "id": "chinastock",
+    "name": "中国银河证券",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "银河证券",
+      "银河",
+      "中國銀河證券",
+      "China Galaxy Securities",
+      "Galaxy Securities"
+    ],
+    "website": "https://www.chinastock.com.cn/"
+  },
+  {
+    "id": "csc",
+    "name": "中信建投证券",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "中信建投",
+      "中信建投證券",
+      "CSC Financial",
+      "China Securities"
+    ],
+    "website": "https://www.csc108.com/"
+  },
+  {
+    "id": "sws",
+    "name": "申万宏源",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "申万宏源证券",
+      "申萬宏源",
+      "Shenwan Hongyuan",
+      "SWHY"
+    ],
+    "website": "https://www.swhysc.com/"
+  },
+  {
+    "id": "sdic",
+    "name": "国投证券",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "国投",
+      "國投證券",
+      "安信证券",
+      "SDIC Securities",
+      "Essence Securities"
+    ],
+    "website": "https://www.essence.com.cn/"
+  },
+  {
+    "id": "dfzq",
+    "name": "东方证券",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "东方证券账户",
+      "東方證券",
+      "Orient Securities",
+      "DFZQ"
+    ],
+    "website": "https://www.dfzq.com.cn/"
+  },
+  {
+    "id": "xueqiu",
+    "name": "雪球",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "雪球基金",
+      "蛋卷基金",
+      "Xueqiu",
+      "Danjuan"
+    ],
+    "website": "https://xueqiu.com/"
+  },
+  {
+    "id": "tiantian",
+    "name": "天天基金",
+    "kind": "investment",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "天天基金网",
+      "东方财富基金",
+      "Tiantian Fund",
+      "1234567"
+    ],
+    "website": "https://fund.eastmoney.com/"
+  },
+  {
+    "id": "jd",
+    "name": "京东金融",
+    "kind": "wallet",
+    "color": "#756A5D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "京东",
+      "京東金融",
+      "JD Finance",
+      "京东小金库"
+    ],
+    "website": "https://jr.jd.com/"
+  }
+]
