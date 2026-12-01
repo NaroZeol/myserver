@@ -7,7 +7,6 @@ import android.net.Uri;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
-import app.thoughts.mobile.DragGesture;
 import app.thoughts.mobile.MainActivity;
 import com.google.zxing.*;
 import com.google.zxing.common.BitMatrix;
@@ -55,6 +54,9 @@ public final class AuthenticatorUiChecks extends Instrumentation {
   public void onStart() {
     Bundle result = new Bundle();
     MainActivity activity = null;
+    SharedPreferences display = getTargetContext().getSharedPreferences("authenticator_display", 0);
+    boolean previousColumns = display.getBoolean("two_columns", false);
+    display.edit().putBoolean("two_columns", false).commit();
     try {
       if (args.getString("mode") == null) AuthenticatorChecks.run();
       IssuerIcons icons = new IssuerIcons(getTargetContext().getAssets());
@@ -157,7 +159,11 @@ public final class AuthenticatorUiChecks extends Instrumentation {
             check(
                 find(screen.getWindow().getDecorView(), "备份") == null,
                 "backup hidden from first screen");
-            check(find(screen.getWindow().getDecorView(), "6 个账户") != null, "account count");
+            View decor = screen.getWindow().getDecorView();
+            check(find(decor, "双栏") != null, "view mode toggle");
+            check(find(decor, "管理 GitHub").getVisibility() == View.GONE, "menu hidden by default");
+            for (int second = 1; second <= 30; second++)
+              check(find(decor, second + " 秒") == null, "TOTP shows only visual progress");
             check(
                 find(screen.getWindow().getDecorView(), "sample0@example.com") != null,
                 "issuer/account display");
@@ -178,7 +184,7 @@ public final class AuthenticatorUiChecks extends Instrumentation {
                         instanceof android.graphics.drawable.BitmapDrawable),
                 "unrecognized issuer has a fallback icon");
           });
-      if ("sort".equals(args.getString("mode"))) checkOrdering(screen, controller, sample);
+      if ("sort".equals(args.getString("mode"))) checkOrdering(screen, sample);
       // Snapshot only the synthetic test screen. Production always retains FLAG_SECURE.
       if (Boolean.parseBoolean(args.getString("screenshot", "false"))) {
         runOnMainSync(() -> screen.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE));
@@ -254,6 +260,7 @@ public final class AuthenticatorUiChecks extends Instrumentation {
       result.putString("stream", "FAIL: " + android.util.Log.getStackTraceString(e));
       finish(1, result);
     } finally {
+      display.edit().putBoolean("two_columns", previousColumns).commit();
       if (activity != null) {
         MainActivity screen = activity;
         runOnMainSync(screen::finish);
@@ -261,48 +268,47 @@ public final class AuthenticatorUiChecks extends Instrumentation {
     }
   }
 
-  private void checkOrdering(MainActivity screen, AuthenticatorFeature controller, Vault sample)
-      throws Exception {
+  private void checkOrdering(MainActivity screen, Vault sample) throws Exception {
     LocalVault local = new LocalVault(getTargetContext());
     check(!local.exists(), "Sort test needs a disposable emulator without a vault");
     File file = new File(getTargetContext().getNoBackupFilesDir(), "authenticator/vault.enc");
-    Field field = AuthenticatorFeature.class.getDeclaredField("dialogs");
-    field.setAccessible(true);
-    @SuppressWarnings("unchecked")
-    List<Dialog> dialogs = (List<Dialog>) field.get(controller);
+    View decor = screen.getWindow().getDecorView();
     try {
       local.prepare(false);
       local.save(sample);
       List<OtpAccount> initial = new ArrayList<>(sample.accounts);
-      AlertDialog draft = openSorter(screen, dialogs);
-      View rows = draft.getWindow().getDecorView();
-      DragGesture.between(this, find(rows, "拖动排序 Meta"), find(rows, "拖动排序 GitHub"));
-      runOnMainSync(() -> draft.getButton(AlertDialog.BUTTON_NEGATIVE).performClick());
-      waitForIdleSync();
+      holdAndDrag(card(decor, "Meta"), card(decor, "GitHub"), false);
       check(sample.accounts.equals(initial), "cancel discards reorder");
+      check(find(decor, "管理 GitHub").getVisibility() == View.VISIBLE, "hold reveals menus");
+      check(find(decor, "完成").isShown(), "hold offers finishing edits");
 
-      AlertDialog saved = openSorter(screen, dialogs);
-      View savedRows = saved.getWindow().getDecorView();
-      DragGesture.between(this, find(savedRows, "拖动排序 Meta"), find(savedRows, "拖动排序 GitHub"));
-      View row = (View) find(savedRows, "拖动排序 Meta").getParent();
-      check(((ViewGroup) row.getParent()).indexOfChild(row) == 0, "drag moved Meta to the top");
-      check(sample.accounts.equals(initial), "drag changes the draft only");
-      runOnMainSync(() -> saved.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
-      check(sample.accounts.get(0).issuer.equals("Meta"), "drag order applied to live vault");
+      holdAndDrag(card(decor, "Meta"), card(decor, "GitHub"), true);
+      check(sample.accounts.get(0).id.equals(initial.get(2).id), "single column move persisted");
+      runOnMainSync(() -> find(decor, "完成").performClick());
+      check(find(decor, "管理 GitHub").getVisibility() == View.GONE, "finish hides menus");
+      runOnMainSync(() -> find(decor, "双栏").performClick());
+      waitForIdleSync();
+      View meta = card(decor, "Meta"), github = card(decor, "GitHub");
+      check(
+          meta.getTop() == github.getTop() && meta.getLeft() != github.getLeft(),
+          "two columns use adjacent horizontal slots");
+      holdAndDrag(github, meta, true);
+      check(
+          sample.accounts.get(0).id.equals(initial.get(0).id),
+          "two column horizontal move persisted");
       Vault reloaded = local.load();
       try {
         check(
-            reloaded.accounts.get(0).id.equals(initial.get(2).id), "drag order survives reopening");
+            reloaded.accounts.get(0).id.equals(initial.get(0).id), "drag order survives reopening");
       } finally {
         reloaded.destroy();
       }
-      AlertDialog alphabetical = openSorter(screen, dialogs);
-      runOnMainSync(
-          () -> {
-            alphabetical.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
-            alphabetical.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-          });
-      check(sample.accounts.get(0).issuer.equals("CharlesSchwab"), "sort by issuer name");
+      runOnMainSync(() -> find(decor, "完成").performClick());
+      check(
+          getTargetContext()
+              .getSharedPreferences("authenticator_display", 0)
+              .getBoolean("two_columns", false),
+          "two columns preference is remembered");
     } finally {
       file.delete();
       new File(file + ".bak").delete();
@@ -310,24 +316,56 @@ public final class AuthenticatorUiChecks extends Instrumentation {
     }
   }
 
-  private AlertDialog openSorter(MainActivity screen, List<Dialog> dialogs) {
-    java.util.concurrent.atomic.AtomicReference<AlertDialog> result =
-        new java.util.concurrent.atomic.AtomicReference<>();
+  private View card(View decor, String issuer) {
+    View label = find(decor, issuer);
+    while (label != null && !(label.getParent() instanceof AccountGrid)) {
+      label = label.getParent() instanceof View ? (View) label.getParent() : null;
+    }
+    check(label != null, "account card " + issuer);
+    return label;
+  }
+
+  private void holdAndDrag(View from, View to, boolean release) {
+    Rect start = new Rect(), end = new Rect();
     runOnMainSync(
         () -> {
-          find(screen.getWindow().getDecorView(), "验证器菜单").performClick();
-          AlertDialog menu = (AlertDialog) dialogs.get(dialogs.size() - 1);
-          ListView choices = menu.getListView();
-          for (int index = 0; index < choices.getCount(); index++) {
-            if ("排序账户".equals(choices.getAdapter().getItem(index))) {
-              choices.performItemClick(null, index, choices.getAdapter().getItemId(index));
-              result.set((AlertDialog) dialogs.get(dialogs.size() - 1));
-              return;
-            }
-          }
-          throw new AssertionError("Missing sort entry in the authenticator menu");
+          int[] point = new int[2];
+          check(
+              from.getGlobalVisibleRect(start) && to.getGlobalVisibleRect(end),
+              "visible drag endpoints");
+          from.getLocationOnScreen(point);
+          start.set(point[0], point[1], point[0] + from.getWidth(), point[1] + from.getHeight());
+          to.getLocationOnScreen(point);
+          end.set(point[0], point[1], point[0] + to.getWidth(), point[1] + to.getHeight());
         });
-    return result.get();
+    long down = SystemClock.uptimeMillis();
+    pointer(down, MotionEvent.ACTION_DOWN, start.centerX(), start.centerY());
+    SystemClock.sleep(ViewConfiguration.getLongPressTimeout() + 200);
+    for (int step = 1; step <= 12; step++) {
+      float part = step / 12f;
+      pointer(
+          down,
+          MotionEvent.ACTION_MOVE,
+          start.centerX() + (end.centerX() - start.centerX()) * part,
+          start.centerY() + (end.centerY() - start.centerY()) * part);
+      SystemClock.sleep(18);
+    }
+    pointer(
+        down,
+        release ? MotionEvent.ACTION_UP : MotionEvent.ACTION_CANCEL,
+        end.centerX(),
+        end.centerY());
+    waitForIdleSync();
+  }
+
+  private void pointer(long down, int action, float x, float y) {
+    MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0);
+    event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+    try {
+      sendPointerSync(event);
+    } finally {
+      event.recycle();
+    }
   }
 
   private TextView findEightDigitCode(View node) {

@@ -43,6 +43,8 @@ if [[ "${MYSERVER_COMPILE_TEST_ONLY:-0}" != 1 ]]; then
   if ! grep -q 'PASS: startup settings' build/test/launch.txt; then exit 1; fi
   adb shell am instrument -w app.thoughts.mobile.test/app.thoughts.mobile.modules.authenticator.AuthenticatorUiChecks | tee build/test/authenticator.txt
   if ! grep -q 'PASS: authenticator' build/test/authenticator.txt; then exit 1; fi
+  adb shell am instrument -w app.thoughts.mobile.test/app.thoughts.mobile.modules.authenticator.BackupHistoryUiChecks | tee build/test/backup-history.txt
+  if ! grep -q 'PASS: backup history' build/test/backup-history.txt; then exit 1; fi
   adb shell am instrument -w app.thoughts.mobile.test/app.thoughts.mobile.modules.authenticator.MigrationScanChecks | tee build/test/migration.txt
   if ! grep -q 'independent migration fixtures through camera frames' build/test/migration.txt; then exit 1; fi
   adb pull "/sdcard/Android/data/$apk_package/files/screenshots" build/test/ || true

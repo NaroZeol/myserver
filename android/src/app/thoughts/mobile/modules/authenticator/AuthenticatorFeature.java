@@ -12,7 +12,6 @@ import android.text.TextWatcher;
 import android.view.*;
 import android.widget.*;
 import app.thoughts.mobile.core.Feature;
-import app.thoughts.mobile.core.ReorderRows;
 import app.thoughts.mobile.core.Ui;
 import app.thoughts.mobile.core.connection.*;
 import java.util.*;
@@ -29,7 +28,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   private final ExecutorService io = Executors.newSingleThreadExecutor();
   private final Handler handler = new Handler(Looper.getMainLooper());
   private final List<Dialog> dialogs = new ArrayList<>();
-  private final Map<String, TextView> codeViews = new HashMap<>(), timeViews = new HashMap<>();
+  private final Map<String, TextView> codeViews = new HashMap<>(), hotpActions = new HashMap<>();
   private final Map<String, ProgressBar> meters = new HashMap<>();
   private final Map<String, String> hotpCodes = new HashMap<>();
   private final Set<char[]> pendingPasswords = Collections.synchronizedSet(new HashSet<>());
@@ -39,6 +38,9 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   private Ui ui;
   private IssuerIcons issuerIcons;
   private LinearLayout content, list;
+  private boolean editingAccounts;
+  private View layoutButton, addAccountButton, finishEditingButton;
+  private final List<View> accountMenus = new ArrayList<>();
   private QrCamera camera;
   private Runnable afterAuth;
   private CancellationSignal nativeAuth;
@@ -47,6 +49,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   private String filter = "", notice = "";
   private List<OtpAccount> preview = new ArrayList<>();
   private List<OtpAccount> restoreDraft;
+  private BackupHistory backupHistory;
   private final Runnable ticker =
       new Runnable() {
         public void run() {
@@ -80,7 +83,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   }
 
   public String headerIcon() {
-    return "more";
+    return "settings";
   }
 
   public void performHeaderAction() {
@@ -185,10 +188,13 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     if (list != null) list.removeAllViews();
     list = null;
     codeViews.clear();
-    timeViews.clear();
+    hotpActions.clear();
     meters.clear();
     hotpCodes.clear();
     filter = "";
+    editingAccounts = false;
+    accountMenus.clear();
+    layoutButton = addAccountButton = finishEditingButton = null;
     if (content != null) content.removeAllViews();
   }
 
@@ -383,15 +389,17 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     if (host.activeFeature().equals(id())) protectWindow();
     content = surface;
     content.removeAllViews();
+    content.setPadding(0, ui.dp(4), 0, ui.dp(24));
+    layoutButton = addAccountButton = finishEditingButton = null;
     content.setSaveEnabled(false);
     content.setSaveFromParentEnabled(false);
     if (Build.VERSION.SDK_INT >= 26)
       content.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
     codeViews.clear();
-    timeViews.clear();
+    hotpActions.clear();
     meters.clear();
     if (vault == null) {
-      ui.space(content, 48);
+      ui.space(content, 16);
       android.widget.ImageView emblem = new android.widget.ImageView(this);
       emblem.setImageDrawable(Ui.icon("authenticator", Ui.BLUE));
       content.addView(emblem, new LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)));
@@ -421,22 +429,35 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
       }
       return;
     }
-    LinearLayout summary = new LinearLayout(this);
-    summary.setGravity(Gravity.CENTER_VERTICAL);
-    TextView count = ui.text(vault.accounts.size() + " 个账户", 13, Ui.MUTED);
-    summary.addView(count, new LinearLayout.LayoutParams(0, -2, 1));
-    summary.addView(ui.iconButton("add", "添加账户", this::addMenu));
-    content.addView(summary);
     if (!vault.accounts.isEmpty()) {
+      LinearLayout toolbar = new LinearLayout(this);
+      toolbar.setGravity(Gravity.CENTER_VERTICAL);
       EditText search = field("搜索账户", false);
       search.setInputType(
           android.text.InputType.TYPE_CLASS_TEXT
               | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
       search.setText(filter);
-      search.setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12));
+      search.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
       search.setBackground(ui.flatBackground(0xfff3f0ea, 12));
-      content.addView(search, new LinearLayout.LayoutParams(-1, ui.dp(48)));
-      ui.space(content, 20);
+      toolbar.addView(search, new LinearLayout.LayoutParams(0, ui.dp(40), 1));
+      layoutButton =
+          ui.button(
+              twoColumns() ? "单栏" : "双栏",
+              () -> {
+                getSharedPreferences("authenticator_display", MODE_PRIVATE)
+                    .edit()
+                    .putBoolean("two_columns", !twoColumns())
+                    .apply();
+                render();
+              },
+              false);
+      toolbar.addView(layoutButton);
+      addAccountButton = ui.iconButton("add", "添加账户", this::addMenu);
+      toolbar.addView(addAccountButton);
+      finishEditingButton = ui.button("完成", () -> setEditingAccounts(false), false);
+      toolbar.addView(finishEditingButton);
+      content.addView(toolbar);
+      ui.space(content, 8);
       search.addTextChangedListener(
           new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
@@ -458,9 +479,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     String[] choices =
         vault == null
             ? new String[] {"导入账户", "从服务器恢复", "安全设置"}
-            : vault.accounts.size() < 2
-                ? new String[] {"导入账户", "备份与恢复", "安全设置"}
-                : new String[] {"导入账户", "备份与恢复", "安全设置", "排序账户"};
+            : new String[] {"导入账户", "备份与恢复", "安全设置"};
     show(
         new AlertDialog.Builder(this)
             .setTitle("验证器")
@@ -476,118 +495,39 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                   else if (which == 1) {
                     if (vault == null) unlock(() -> backupAccess(this::restoreList));
                     else backupMenu();
-                  } else if (which == 2) securityMenu();
-                  else sortAccounts();
+                  } else securityMenu();
                 })
             .setNegativeButton("关闭", null)
             .create());
-  }
-
-  private void sortAccounts() {
-    if (vault == null || busy || vault.accounts.size() < 2) return;
-    Vault current = vault;
-    List<OtpAccount> original = new ArrayList<>(current.accounts);
-    List<OtpAccount> draft = new ArrayList<>(original);
-    ScrollView scroll = new ScrollView(this);
-    scroll.setSaveFromParentEnabled(false);
-    renderSortRows(scroll, draft);
-    AlertDialog dialog =
-        new AlertDialog.Builder(this)
-            .setTitle("排序账户")
-            .setView(scroll)
-            .setNeutralButton("按名称", null)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存", null)
-            .create();
-    show(dialog);
-    dialog.setOnDismissListener(
-        d -> {
-          dialogs.remove(dialog);
-          original.clear();
-          draft.clear();
-          scroll.removeAllViews();
-        });
-    dialog
-        .getButton(AlertDialog.BUTTON_NEUTRAL)
-        .setOnClickListener(
-            v -> {
-              java.text.Collator names = java.text.Collator.getInstance();
-              names.setStrength(java.text.Collator.SECONDARY);
-              draft.sort(
-                  Comparator.comparing(AuthenticatorFeature::accountTitle, names)
-                      .thenComparing(account -> account.name, names));
-              renderSortRows(scroll, draft);
-              scroll.scrollTo(0, 0);
-            });
-    dialog
-        .getButton(AlertDialog.BUTTON_POSITIVE)
-        .setOnClickListener(
-            v -> {
-              if (vault != current || !original.equals(current.accounts)) {
-                dialog.dismiss();
-                status("账户列表已更新，请重新排序");
-                return;
-              }
-              if (busy) return;
-              if (draft.equals(original)) {
-                dialog.dismiss();
-                return;
-              }
-              current.accounts.clear();
-              current.accounts.addAll(draft);
-              try {
-                persist();
-              } catch (Exception e) {
-                current.accounts.clear();
-                current.accounts.addAll(original);
-                status("排序未保存，请重试");
-                return;
-              }
-              dialog.dismiss();
-              renderList();
-              retryBackup();
-            });
   }
 
   private static String accountTitle(OtpAccount account) {
     return account.issuer.isEmpty() ? account.name : account.issuer;
   }
 
-  private void renderSortRows(ScrollView scroll, List<OtpAccount> draft) {
-    scroll.removeAllViews();
-    ReorderRows rows =
-        new ReorderRows(
-            this,
-            scroll,
-            (from, to) -> {
-              draft.add(to, draft.remove(from));
-            });
-    rows.setPadding(ui.dp(16), 0, ui.dp(8), 0);
-    scroll.addView(rows);
-    for (OtpAccount entry : draft) {
-      LinearLayout row = new LinearLayout(this);
-      row.setGravity(Gravity.CENTER_VERTICAL);
-      row.setMinimumHeight(ui.dp(56));
-      row.setBackgroundColor(Ui.PAPER);
-      LinearLayout.LayoutParams icon = new LinearLayout.LayoutParams(ui.dp(32), ui.dp(32));
-      icon.setMarginEnd(ui.dp(10));
-      row.addView(issuerIcon(entry), icon);
-      LinearLayout text = ui.column();
-      TextView title = ui.text(accountTitle(entry), 15, Ui.INK);
-      title.setMaxLines(1);
-      title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-      text.addView(title);
-      if (!entry.issuer.isEmpty()) {
-        TextView name = ui.text(entry.name, 12, Ui.MUTED);
-        name.setMaxLines(1);
-        name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        text.addView(name);
-      }
-      row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
-      ImageButton handle = ui.iconButton("drag", "拖动排序 " + accountTitle(entry), () -> {});
-      row.addView(handle);
-      rows.addRow(row, handle);
-    }
+  private boolean twoColumns() {
+    return getSharedPreferences("authenticator_display", MODE_PRIVATE)
+        .getBoolean("two_columns", false);
+  }
+
+  @Override
+  public boolean hasBack() {
+    return editingAccounts;
+  }
+
+  @Override
+  public void back() {
+    setEditingAccounts(false);
+  }
+
+  private void setEditingAccounts(boolean editing) {
+    editingAccounts = editing;
+    if (layoutButton != null) layoutButton.setVisibility(editing ? View.GONE : View.VISIBLE);
+    if (addAccountButton != null)
+      addAccountButton.setVisibility(editing ? View.GONE : View.VISIBLE);
+    if (finishEditingButton != null)
+      finishEditingButton.setVisibility(editing ? View.VISIBLE : View.GONE);
+    for (View menu : accountMenus) menu.setVisibility(editing ? View.VISIBLE : View.GONE);
   }
 
   private void backupMenu() {
@@ -681,93 +621,158 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     if (list == null || vault == null) return;
     list.removeAllViews();
     codeViews.clear();
-    timeViews.clear();
+    hotpActions.clear();
     meters.clear();
+    accountMenus.clear();
     String query = filter.toLowerCase(Locale.ROOT).trim();
-    for (OtpAccount entry : vault.accounts) {
-      if (!(entry.issuer + " " + entry.name).toLowerCase(Locale.ROOT).contains(query)) continue;
-      LinearLayout card = ui.column();
-      card.setPadding(ui.dp(18), ui.dp(12), ui.dp(10), ui.dp(16));
-      card.setBackground(ui.background(Ui.PAPER, 16));
-      card.setSaveEnabled(false);
-      LinearLayout heading = new LinearLayout(this);
-      heading.setGravity(Gravity.CENTER_VERTICAL);
-      LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(ui.dp(36), ui.dp(36));
-      iconSize.setMarginEnd(ui.dp(10));
-      heading.addView(issuerIcon(entry), iconSize);
-      LinearLayout names = ui.column();
-      TextView brand = ui.text(entry.issuer.isEmpty() ? entry.name : entry.issuer, 16, Ui.INK);
-      brand.setTypeface(null, Typeface.BOLD);
-      brand.setMaxLines(1);
-      brand.setEllipsize(android.text.TextUtils.TruncateAt.END);
-      names.addView(brand);
-      if (!entry.issuer.isEmpty()) {
-        ui.space(names, 4);
-        TextView accountName = ui.text(entry.name, 13, Ui.MUTED);
-        accountName.setMaxLines(1);
-        accountName.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        accountName.setAutoSizeTextTypeUniformWithConfiguration(
-            11, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-        names.addView(accountName);
-      }
-      heading.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
-      heading.addView(
-          ui.iconButton(
-              "more",
-              "管理 " + (entry.issuer.isEmpty() ? entry.name : entry.issuer),
-              () -> editMenu(entry)),
-          new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
-      card.addView(heading);
-      LinearLayout row = new LinearLayout(this);
-      row.setGravity(Gravity.CENTER_VERTICAL);
-      TextView code = ui.text("", 32, Ui.INK);
-      code.setTypeface(Typeface.MONOSPACE);
-      code.setLetterSpacing(.03f);
-      code.setTextColor(Ui.BLUE);
-      code.setSaveEnabled(false);
-      code.setMaxLines(1);
-      code.setPadding(0, 0, ui.dp(12), 0);
-      code.setAutoSizeTextTypeUniformWithConfiguration(
-          18, 32, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-      code.setContentDescription("验证码，点按复制");
-      codeViews.put(entry.id, code);
-      row.addView(code, new LinearLayout.LayoutParams(0, -2, 1));
-      TextView time = ui.text("", 12, Ui.MUTED);
-      time.setGravity(Gravity.END);
-      if (entry.type.equals("hotp")) {
-        time.setMinimumHeight(ui.dp(48));
-        time.setGravity(Gravity.CENTER);
-        time.setMinWidth(ui.dp(64));
-        time.setContentDescription("生成下一条验证码");
-        time.setOnClickListener(v -> copy(entry, true));
-      }
-      timeViews.put(entry.id, time);
-      row.addView(time);
-      card.addView(row);
-      if (entry.type.equals("totp")) {
-        ProgressBar meter = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        meter.setMax(entry.period);
-        meter.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.BLUE));
-        meter.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ui.LINE));
-        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, ui.dp(3));
-        mp.topMargin = ui.dp(10);
-        card.addView(meter, mp);
-        meters.put(entry.id, meter);
-      }
-      card.setOnClickListener(v -> copy(entry));
-      card.setFocusable(true);
-      card.setContentDescription((entry.issuer + " " + entry.name).trim() + "，点按复制验证码");
-      list.addView(card, new LinearLayout.LayoutParams(-1, -2));
+    List<OtpAccount> visible = visibleAccounts(query);
+    if (visible.isEmpty()) {
       ui.space(list, 12);
-    }
-    if (list.getChildCount() == 0) {
-      ui.space(list, 24);
       list.addView(ui.text(vault.accounts.isEmpty() ? "还没有账户" : "没有匹配的账户", 18, Ui.INK));
-      ui.space(list, 8);
-      if (vault.accounts.isEmpty())
-        list.addView(ui.text("扫描二维码，或从 Google Authenticator 迁移", 14, Ui.MUTED));
+      if (vault.accounts.isEmpty()) {
+        ui.space(list, 8);
+        list.addView(ui.button("添加账户", this::addMenu, true));
+      }
+    } else {
+      boolean dual = twoColumns();
+      AccountGrid grid =
+          new AccountGrid(
+              this,
+              dual ? 2 : 1,
+              ui.dp(8),
+              () -> {
+                if (vault == null || busy) return false;
+                setEditingAccounts(true);
+                return true;
+              },
+              (from, to) -> moveAccounts(visible, from, to));
+      for (OtpAccount entry : visible) grid.addCard(accountCard(entry, dual));
+      list.addView(grid, new LinearLayout.LayoutParams(-1, -2));
     }
+    setEditingAccounts(editingAccounts && !vault.accounts.isEmpty());
     updateCodes();
+  }
+
+  private List<OtpAccount> visibleAccounts(String query) {
+    List<OtpAccount> visible = new ArrayList<>();
+    for (OtpAccount entry : vault.accounts)
+      if ((entry.issuer + " " + entry.name).toLowerCase(Locale.ROOT).contains(query))
+        visible.add(entry);
+    return visible;
+  }
+
+  private void moveAccounts(List<OtpAccount> visible, int from, int to) {
+    if (vault == null || busy || from == to) return;
+    List<OtpAccount> original = new ArrayList<>(vault.accounts);
+    List<OtpAccount> order = new ArrayList<>(visible);
+    order.add(to, order.remove(from));
+    // Reorder only the visible slots so filtering does not change hidden accounts.
+    Set<OtpAccount> positions = new HashSet<>(visible);
+    int next = 0;
+    for (int i = 0; i < original.size(); i++) {
+      if (positions.contains(original.get(i))) vault.accounts.set(i, order.get(next++));
+    }
+    try {
+      persist();
+    } catch (Exception e) {
+      vault.accounts.clear();
+      vault.accounts.addAll(original);
+      status("排序未保存，请重试");
+      return;
+    }
+    renderList();
+    retryBackup();
+  }
+
+  private LinearLayout accountCard(OtpAccount entry, boolean dual) {
+    LinearLayout card = ui.column();
+    card.setPadding(ui.dp(dual ? 9 : 13), ui.dp(7), ui.dp(dual ? 9 : 13), ui.dp(9));
+    card.setBackground(ui.background(Ui.PAPER, 14));
+    card.setSaveEnabled(false);
+    LinearLayout heading = new LinearLayout(this);
+    heading.setGravity(Gravity.CENTER_VERTICAL);
+    heading.setMinimumHeight(ui.dp(40));
+    int iconWidth = ui.dp(dual ? 27 : 32);
+    LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(iconWidth, iconWidth);
+    iconSize.setMarginEnd(ui.dp(dual ? 6 : 9));
+    heading.addView(issuerIcon(entry), iconSize);
+    LinearLayout names = ui.column();
+    TextView brand = ui.text(accountTitle(entry), dual ? 14 : 16, Ui.INK);
+    brand.setTypeface(null, Typeface.BOLD);
+    brand.setMaxLines(1);
+    brand.setEllipsize(android.text.TextUtils.TruncateAt.END);
+    names.addView(brand);
+    if (!entry.issuer.isEmpty() && !dual) names.addView(accountName(entry, 12));
+    heading.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+    ImageButton menu = ui.iconButton("more", "管理 " + accountTitle(entry), () -> editMenu(entry));
+    menu.setPadding(ui.dp(8), ui.dp(8), ui.dp(8), ui.dp(8));
+    menu.setMinimumWidth(0);
+    menu.setMinimumHeight(0);
+    menu.setVisibility(View.GONE);
+    heading.addView(menu, new LinearLayout.LayoutParams(ui.dp(36), ui.dp(40)));
+    accountMenus.add(menu);
+    card.addView(heading);
+    if (!entry.issuer.isEmpty() && dual) card.addView(accountName(entry, 11));
+
+    boolean hotp = entry.type.equals("hotp");
+    LinearLayout row = new LinearLayout(this);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    TextView code = ui.text("", dual ? 24 : 31, Ui.BLUE);
+    code.setTypeface(Typeface.MONOSPACE);
+    code.setLetterSpacing(.015f);
+    code.setSaveEnabled(false);
+    code.setMaxLines(1);
+    code.setAutoSizeTextTypeUniformWithConfiguration(
+        dual ? 10 : 17, dual ? 24 : 31, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+    // Include a stable text height so code changes do not move cards during a drag.
+    code.setMinHeight(ui.dp(dual ? 31 : 38));
+    code.setGravity(Gravity.CENTER_VERTICAL);
+    code.setContentDescription("验证码，点按复制");
+    codeViews.put(entry.id, code);
+    row.addView(code, new LinearLayout.LayoutParams(0, -2, 1));
+
+    if (hotp && !dual) row.addView(hotpAction(entry, false));
+    card.addView(row);
+    if (hotp && dual) card.addView(hotpAction(entry, true));
+    if (!hotp) {
+      ProgressBar meter = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+      meter.setMax(entry.period);
+      meter.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.BLUE));
+      meter.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ui.LINE));
+      meter.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+      LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, ui.dp(3));
+      mp.topMargin = ui.dp(4);
+      card.addView(meter, mp);
+      meters.put(entry.id, meter);
+    }
+    card.setOnClickListener(
+        v -> {
+          if (!editingAccounts) copy(entry);
+        });
+    card.setFocusable(true);
+    card.setContentDescription((entry.issuer + " " + entry.name).trim() + "，点按复制验证码，长按编辑");
+    return card;
+  }
+
+  private TextView accountName(OtpAccount entry, int size) {
+    TextView name = ui.text(entry.name, size, Ui.MUTED);
+    name.setMaxLines(1);
+    name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+    return name;
+  }
+
+  private TextView hotpAction(OtpAccount entry, boolean dual) {
+    TextView action = ui.text("", 12, Ui.MUTED);
+    action.setMinimumHeight(ui.dp(dual ? 40 : 44));
+    action.setGravity(dual ? Gravity.CENTER_VERTICAL | Gravity.END : Gravity.CENTER);
+    action.setMinWidth(ui.dp(64));
+    action.setContentDescription("生成下一条验证码");
+    action.setOnClickListener(
+        v -> {
+          if (!editingAccounts) copy(entry, true);
+        });
+    hotpActions.put(entry.id, action);
+    return action;
   }
 
   private void updateCodes() {
@@ -779,18 +784,21 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
       try {
         boolean hotp = entry.type.equals("hotp");
         String value = hotp ? hotpCodes.get(entry.id) : entry.code(seconds);
-        view.setText(
+        String label =
             value == null
                 ? "生成并复制"
                 : value.substring(0, value.length() / 2)
                     + " "
-                    + value.substring(value.length() / 2));
+                    + value.substring(value.length() / 2);
+        if (!label.contentEquals(view.getText())) view.setText(label);
 
-        int remaining = entry.period - (int) (seconds % entry.period);
-        timeViews
-            .get(entry.id)
-            .setText(hotp ? (value == null ? "生成 ›" : "下一条 ›") : "" + remaining + " 秒");
-        if (!hotp) meters.get(entry.id).setProgress(remaining);
+        if (hotp) hotpActions.get(entry.id).setText(value == null ? "生成 ›" : "下一条 ›");
+        else {
+          int remaining = entry.period - (int) (seconds % entry.period);
+          ProgressBar meter = meters.get(entry.id);
+          if (remaining > meter.getProgress()) meter.setProgress(remaining);
+          else if (remaining < meter.getProgress()) meter.setProgress(remaining, true);
+        }
       } catch (Exception e) {
         view.setText("暂不可用");
       }
@@ -881,7 +889,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     return form;
   }
 
-  private void show(AlertDialog dialog) {
+  private void show(Dialog dialog) {
     dialog.setOnDismissListener(d -> dialogs.remove(dialog));
     dialogs.add(dialog);
     dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -1329,15 +1337,26 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   }
 
   private void editMenu(OtpAccount entry) {
+    if (vault == null || busy) return;
+    List<OtpAccount> visible = visibleAccounts(filter.toLowerCase(Locale.ROOT).trim());
+    int position = visible.indexOf(entry);
+    if (position < 0) return;
+    List<String> labels = new ArrayList<>(Arrays.asList("编辑名称", "删除账户"));
+    List<Runnable> actions =
+        new ArrayList<>(Arrays.asList(() -> rename(entry), () -> delete(entry)));
+    // Also let TalkBack and keyboard users move a card after opening its editing menu.
+    if (position > 0) {
+      labels.add("前移一位");
+      actions.add(() -> moveAccounts(visible, position, position - 1));
+    }
+    if (position + 1 < visible.size()) {
+      labels.add("后移一位");
+      actions.add(() -> moveAccounts(visible, position, position + 1));
+    }
     show(
         new AlertDialog.Builder(this)
-            .setTitle(entry.issuer.isEmpty() ? entry.name : entry.issuer)
-            .setItems(
-                new String[] {"编辑名称", "删除账户"},
-                (d, w) -> {
-                  if (w == 0) rename(entry);
-                  else delete(entry);
-                })
+            .setTitle(accountTitle(entry))
+            .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
             .create());
   }
 
@@ -1587,80 +1606,82 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
         });
   }
 
-  private String backupDate(String value) {
-    try {
-      return android.text.format.DateFormat.format(
-              "yyyy-MM-dd HH:mm:ss",
-              java.util.Date.from(java.time.OffsetDateTime.parse(value).toInstant()))
-          .toString();
-    } catch (Exception error) {
-      return "备份时间未知";
-    }
-  }
-
   private boolean isBackupServer(ServerProfile profile) {
     return endpoint(profile).equals(endpoint(serverProfile()));
   }
 
   private void restoreList() {
     if (busy) return;
-    busy = true;
-    long token = epoch;
     ServerProfile profile = serverProfile();
-    status("正在读取备份…");
-    io.execute(
-        () -> {
-          try {
-            JSONArray items =
-                new ServerApi(profile)
-                    .request("/authenticator/backups", "GET", null)
-                    .getJSONArray("items");
-            runOnUiThread(
-                () -> {
-                  if (!live(token)) return;
-                  busy = false;
-                  if (!isBackupServer(profile)) return;
-                  if (items.length() == 0) {
-                    status("服务器上还没有备份");
-                    return;
-                  }
-                  List<JSONObject> versions = new ArrayList<>();
-                  List<String> names = new ArrayList<>();
-                  for (int i = 0; i < items.length(); i++) {
-                    JSONObject item = items.optJSONObject(i);
-                    if (item == null || !item.optString("id").matches("[a-f0-9]{64}")) continue;
-                    versions.add(item);
-                    names.add(
-                        backupDate(item.optString("created_at"))
-                            + ("snapshot".equals(item.optString("kind")) ? " · 手动快照" : " · 自动备份"));
-                  }
-                  if (versions.isEmpty()) {
-                    status("服务器上还没有可读取的版本");
-                    return;
-                  }
-                  AlertDialog.Builder chooser =
-                      new AlertDialog.Builder(this)
-                          .setTitle("备份版本")
-                          .setItems(
-                              names.toArray(new String[0]),
-                              (d, w) ->
-                                  fetchBackup(
-                                      profile, versions.get(w).optString("id"), names.get(w)))
-                          .setNegativeButton("关闭", null);
-                  if (vault != null)
-                    chooser.setPositiveButton("创建快照", (d, w) -> bindAndBackup(true, true));
-                  show(chooser.create());
-                });
-          } catch (Exception e) {
-            runOnUiThread(
-                () -> {
-                  if (live(token)) {
-                    busy = false;
-                    status("无法读取备份，请检查服务器连接及权限");
-                  }
-                });
-          }
+    if (profile == null) return;
+    if (backupHistory != null) backupHistory.dismiss();
+    long token = epoch;
+    ServerApi api = new ServerApi(profile);
+    BackupHistory history = new BackupHistory(
+        this,
+        path -> api.request(path, "GET", null),
+        (id, label) -> fetchBackup(profile, id, label),
+        vault == null ? null : () -> showBackupRetention(profile),
+        this::show,
+        () -> live(token) && isBackupServer(profile));
+    backupHistory = history;
+    show(history);
+    history.setOnDismissListener(d -> {
+      dialogs.remove(history);
+      if (backupHistory == history) backupHistory = null;
+    });
+  }
+
+  private void showBackupRetention(ServerProfile profile) {
+    if (busy || !isBackupServer(profile)) return;
+    long token = epoch;
+    busy = true;
+    io.execute(() -> {
+      try {
+        JSONObject limits = new ServerApi(profile)
+            .request("/authenticator/retention", "GET", null).getJSONObject("limits");
+        runOnUiThread(() -> {
+          if (!live(token)) return;
+          busy = false;
+          if (!isBackupServer(profile) || backupHistory == null || !backupHistory.isShowing()) return;
+          new BackupRetention(this, this::show).edit(limits,
+              (editor, values) -> saveBackupRetention(profile, editor, values));
         });
+      } catch (Exception error) {
+        runOnUiThread(() -> {
+          if (!live(token)) return;
+          busy = false;
+          if (isBackupServer(profile)) status("无法读取保留设置，请检查服务器连接");
+        });
+      }
+    });
+  }
+
+  private void saveBackupRetention(ServerProfile profile, AlertDialog editor, JSONObject limits) {
+    if (busy || !isBackupServer(profile) || !editor.isShowing()) return;
+    long token = epoch;
+    busy = true;
+    editor.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+    io.execute(() -> {
+      try {
+        new ServerApi(profile).request("/authenticator/retention", "PUT", limits);
+        runOnUiThread(() -> {
+          if (!live(token)) return;
+          busy = false;
+          editor.dismiss();
+          if (!isBackupServer(profile)) return;
+          status("备份保留设置已保存");
+          if (backupHistory != null && backupHistory.isShowing()) backupHistory.refresh();
+        });
+      } catch (Exception error) {
+        runOnUiThread(() -> {
+          if (!live(token)) return;
+          busy = false;
+          if (editor.isShowing()) editor.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+          if (isBackupServer(profile)) status("保留设置未保存，请重试");
+        });
+      }
+    });
   }
 
   private void fetchBackup(ServerProfile profile, String id, String versionLabel) {

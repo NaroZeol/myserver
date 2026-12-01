@@ -4,6 +4,7 @@
   <instrumentation android:name="app.thoughts.mobile.LaunchChecks" android:targetPackage="app.thoughts.mobile" android:functionalTest="true"/>
   <instrumentation android:name="app.thoughts.mobile.SmokeTest" android:targetPackage="app.thoughts.mobile" android:functionalTest="true"/>
   <instrumentation android:name="app.thoughts.mobile.modules.gazette.GazetteUiChecks" android:targetPackage="app.thoughts.mobile" android:functionalTest="true"/>
+  <instrumentation android:name="app.thoughts.mobile.modules.authenticator.BackupHistoryUiChecks" android:targetPackage="app.thoughts.mobile" android:functionalTest="true"/>
   <instrumentation android:name="app.thoughts.mobile.modules.authenticator.AuthenticatorUiChecks" android:targetPackage="app.thoughts.mobile" android:functionalTest="true"/>
   <instrumentation android:name="app.thoughts.mobile.modules.authenticator.LocalVaultChecks" android:targetPackage="app.thoughts.mobile" android:functionalTest="true"/>
   <instrumentation android:name="app.thoughts.mobile.modules.authenticator.MigrationScanChecks" android:targetPackage="app.thoughts.mobile" android:functionalTest="true"/>
