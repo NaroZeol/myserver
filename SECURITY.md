@@ -53,10 +53,11 @@ independent of this setting.
 Recovery backups use a separate user passphrase (PBKDF2-HMAC-SHA256, 600,000 iterations,
 16-byte random salt) and AES-256-GCM with fresh 12-byte nonces and authenticated format
 metadata. Only ciphertext envelopes go to the SSH server. `authenticator.read` and
-`authenticator.write` are separately enforced capabilities. The server independently retains up
-to 500 immutable automatic backups and 500 manual snapshots. A missing password cannot be
-recovered. SSH credentials must remain recoverable independently of the lost phone.
-Historical backups retain deleted accounts and earlier passphrases until aged out.
+`authenticator.write` are separately enforced capabilities. Automatic backups and manual
+snapshots have independent retention policies and are unlimited by default. Setting a cap
+prunes the oldest versions of that kind. A missing password cannot be recovered. SSH
+credentials must remain recoverable independently of the lost phone. Retained historical
+backups can still contain deleted accounts and require earlier passphrases.
 A malicious server can delete/replay snapshots; ciphertext authentication does not prove
 freshness or availability. Android/Java Strings cannot be reliably zeroized; mutable secret
 buffers are cleared where possible, without claiming protection from a compromised OS.

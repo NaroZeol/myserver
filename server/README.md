@@ -123,4 +123,4 @@ python3 -m venv .venv
 
 本地开发设置 `MYSERVER_DATABASE` 指向测试数据库，运行 `python3 -S server/cli.py init` 和 `check`。测试包含不加载第三方包且禁止网络连接的网关子进程，以及部署失败回滚；Android CI 在临时 SSH 服务器上验证实际 App 协议。
 
-验证器的备份由 `modules/authenticator` 保存，仅接收客户端加密的信封。权限为 `authenticator.read` / `authenticator.write`。SQLite 分别保留最近 500 份自动备份和 500 份手动快照。详见 [验证器说明](../docs/authenticator.md)。
+验证器的备份由 `modules/authenticator` 保存，仅接收客户端加密的信封。权限为 `authenticator.read` / `authenticator.write`。自动备份和手动快照默认均不限数量，可在 App 中分别设置上限。保存上限时会立即清理同类超出的最旧版本。版本历史分页读取。详见 [验证器说明](../docs/authenticator.md)。

@@ -27,7 +27,7 @@
 
 **请把备份口令保存在手机以外的安全位置。没有口令无法恢复服务器密文。** 修改口令仅影响之后的备份；历史备份仍需原口令。手机遗失也需要保有独立的服务器 SSH 登录/恢复方式，避免把唯一的服务器登录验证码也只存在丢失的手机里。
 
-服务器 SQLite 中，`authenticator_backups` 保留最近 500 份自动备份，`authenticator_snapshots` 独立保留最近 500 份手动快照。两类记录均为不可变密文，同类相同密文上传幂等。文件系统和数据库备份继续使用既有部署机制。删除账户会影响之后的备份，保留窗口内的历史密文仍可能包含此账户。远端主机所有者可删除、隐藏或回放旧密文，本功能提供内容保密和篡改检测，不提供对恶意服务器的可用性或最新性保证。HOTP 从旧手机备份恢复时，可能需要与服务端重新同步计数。
+服务器 SQLite 中，`authenticator_backups` 保存自动备份，`authenticator_snapshots` 独立保存手动快照。两类默认均不限数量，App 可分别设置保留上限。保存上限会立即清理超出的同类最旧版本，后续备份会继续按此上限清理。两类记录均为不可变密文，同类相同密文上传幂等。文件系统和数据库备份继续使用既有部署机制。删除账户会影响之后的备份，仍保留的历史密文可能包含此账户。远端主机所有者可删除、隐藏或回放旧密文，本功能提供内容保密和篡改检测，不提供对恶意服务器的可用性或最新性保证。HOTP 从旧手机备份恢复时，可能需要与服务端重新同步计数。
 
 设备 Keystore 失效时不自动覆盖原文件；恢复流程先将旧目录保留为 `authenticator-unreadable-<timestamp>`，再建立新设备密钥并恢复。不要卸载唯一保存有尚未备份数据的应用。
 
@@ -37,10 +37,15 @@
 
 | 权限 | 方法 | 路径 | 内容 |
 | --- | --- | --- | --- |
-| `authenticator.read` | GET | `/authenticator/backups` | 两类版本的 ID、时间、类型和加密大小 |
+| `authenticator.read` | GET | `/authenticator/versions` | 分页返回版本的 ID、时间、类型和加密大小 |
+| `authenticator.read` | GET | `/authenticator/backups` | 旧版 App 获取最近 1,000 份版本的元数据 |
 | `authenticator.read` | GET | `/authenticator/backups/<sha256>` | 加密信封 |
 | `authenticator.write` | POST | `/authenticator/backups` | 自动备份的加密信封 |
 | `authenticator.write` | POST | `/authenticator/snapshots` | 手动快照的加密信封 |
+| `authenticator.read` | GET | `/authenticator/retention` | 查询两类版本的保留上限 |
+| `authenticator.write` | PUT | `/authenticator/retention` | 设置两类版本的保留上限并清理超出版本 |
+
+版本历史每次最多返回 50 行。可用 `kind=all|automatic|snapshot` 筛选类型，也可用带时区的 ISO 8601 `from`（包含）和 `until`（不含）筛选日期。将响应中的 `next` 原样编码为下一次请求的 `before` 参数可继续向前浏览。设置保留上限时，同时提交 `automatic` 和 `snapshots`，每个字段接受正整数或表示不限的 `null`。
 
 信封仅包含 `version:1`、`kdf:"PBKDF2-HMAC-SHA256"`、`iterations:600000`、`salt`、`nonce`、`ciphertext`（后三者标准 Base64）。明文账户上限 200 个或 64 KiB。二维码图片只在手机本地处理，不进收件箱、不上传服务器、不进入 Thoughts/Gist。
 

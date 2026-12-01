@@ -1,15 +1,20 @@
 import base64
 import json
 import sqlite3
+from urllib.parse import urlencode
 
 import pytest
-from modules.authenticator.service import KEEP, KEEP_SNAPSHOTS
+
+from database import initialize
+from modules.authenticator.service import LEGACY_DISPLAY, PAGE_SIZE
 
 READ = ('authenticator.read',)
 WRITE = ('authenticator.write',)
 BOTH = READ + WRITE
 PATH = '/authenticator/backups'
 SNAPSHOTS = '/authenticator/snapshots'
+RETENTION = '/authenticator/retention'
+VERSIONS = '/authenticator/versions'
 
 
 def envelope(n=1):
@@ -47,17 +52,38 @@ def test_rejects_unbounded_or_plaintext_payloads(rpc, field, value):
     assert rpc(PATH, capabilities=READ)['body']['items'] == []
 
 
-def test_retention_and_missing(rpc):
-    first = None
-    for n in range(KEEP + 3):
-        result = rpc(PATH, 'POST', envelope(n), WRITE)
-        assert result['status'] == 200
-        first = first or result['body']['id']
-    assert len(rpc(PATH, capabilities=READ)['body']['items']) == KEEP
-    assert rpc(PATH + '/' + first, capabilities=READ)['status'] == 404
+def test_unlimited_storage_and_bounded_legacy_history(rpc):
+    assert rpc(RETENTION, capabilities=READ)['body']['limits'] == dict(automatic=None, snapshots=None)
+    oldest = {}
+    for path in (PATH, SNAPSHOTS):
+        oldest[path] = rpc(path, 'POST', envelope(), WRITE)['body']['id']
+        for n in range(2, 502):
+            assert rpc(path, 'POST', envelope(n), WRITE)['status'] == 200
+        assert rpc(PATH + '/' + oldest[path], capabilities=READ)['status'] == 200
+    legacy = rpc(PATH, capabilities=READ)['body']['items']
+    assert len(legacy) == LEGACY_DISPLAY
+    assert all('envelope' not in item for item in legacy)
 
 
-def test_manual_version_roundtrip_and_independent_retention(rpc):
+def test_initialize_preserves_existing_backups_and_retention(database, rpc):
+    version = rpc(PATH, 'POST', envelope(), WRITE)['body']
+    with sqlite3.connect(database) as db:
+        db.execute('DROP TABLE authenticator_retention')
+    initialize(database)
+    assert rpc(RETENTION, capabilities=READ)['body']['limits'] == dict(automatic=None, snapshots=None)
+    assert rpc(PATH, capabilities=READ)['body']['items'] == [version]
+
+    limits = dict(automatic=None, snapshots=80)
+    assert rpc(RETENTION, 'PUT', limits, WRITE)['status'] == 200
+    initialize(database)
+    assert rpc(RETENTION, capabilities=READ)['body']['limits'] == limits
+    assert rpc(PATH, capabilities=READ)['body']['items'] == [version]
+
+
+def test_manual_version_and_retention_permissions(rpc, monkeypatch):
+    from modules.authenticator import service
+    moment = iter(f'2026-01-01T00:00:{i:02}.000+00:00' for i in range(10))
+    monkeypatch.setattr(service, 'now', lambda: next(moment))
     early = envelope()
     automatic = rpc(PATH, 'POST', early, WRITE)['body']
     assert rpc(SNAPSHOTS, 'POST', early, READ)['status'] == 403
@@ -65,18 +91,60 @@ def test_manual_version_roundtrip_and_independent_retention(rpc):
     assert snapshot['kind'] == 'snapshot' and snapshot['id'] != automatic['id']
     assert rpc(SNAPSHOTS, 'POST', early, WRITE)['body'] == snapshot
     assert 'envelope' not in snapshot
-    for index in range(2, KEEP + 2):
-        assert rpc(PATH, 'POST', envelope(index), WRITE)['status'] == 200
+
+    limits = dict(automatic=1, snapshots=None)
+    assert rpc(RETENTION, 'PUT', limits, READ)['status'] == 403
+    assert rpc(RETENTION, capabilities=WRITE)['status'] == 403
+    for invalid in (True, 0, -1, 2**31, 3.5, '500'):
+        assert rpc(RETENTION, 'PUT', dict(automatic=invalid, snapshots=None), WRITE)['status'] == 400
+    assert rpc(RETENTION, 'PUT', dict(automatic=1), WRITE)['status'] == 400
+    assert rpc(PATH + '/' + automatic['id'], capabilities=READ)['status'] == 200
+    rpc(PATH, 'POST', envelope(2), WRITE)
+    assert rpc(RETENTION, 'PUT', limits, WRITE)['body']['limits'] == limits
     assert rpc(PATH + '/' + automatic['id'], capabilities=READ)['status'] == 404
     assert rpc(PATH + '/' + snapshot['id'], capabilities=READ)['body']['envelope'] == early
-    for index in range(2, KEEP_SNAPSHOTS + 2):
-        assert rpc(SNAPSHOTS, 'POST', envelope(index), WRITE)['status'] == 200
+    rpc(PATH, 'POST', envelope(3), WRITE)
+    rpc(SNAPSHOTS, 'POST', envelope(2), WRITE)
     items = rpc(PATH, capabilities=READ)['body']['items']
-    assert sum(item['kind'] == 'automatic' for item in items) == KEEP
-    assert sum(item['kind'] == 'snapshot' for item in items) == KEEP_SNAPSHOTS
+    assert [item['kind'] for item in items].count('automatic') == 1
+    assert [item['kind'] for item in items].count('snapshot') == 2
+    assert rpc(RETENTION, 'PUT', dict(automatic=None, snapshots=1), WRITE)['status'] == 200
     assert rpc(PATH + '/' + snapshot['id'], capabilities=READ)['status'] == 404
-    malformed = dict(early, name='must stay encrypted')
-    assert rpc(SNAPSHOTS, 'POST', malformed, WRITE)['status'] == 400
+    assert rpc(SNAPSHOTS, 'POST', envelope(3), WRITE)['status'] == 200
+    assert rpc(PATH, 'POST', envelope(4), WRITE)['status'] == 200
+    items = rpc(PATH, capabilities=READ)['body']['items']
+    assert [item['kind'] for item in items].count('automatic') == 2
+    assert [item['kind'] for item in items].count('snapshot') == 1
+    assert rpc(SNAPSHOTS, 'POST', dict(early, name='must stay encrypted'), WRITE)['status'] == 400
+
+
+def test_versions_page_with_ties_and_local_date_filter(rpc, monkeypatch):
+    from modules.authenticator import service
+    monkeypatch.setattr(service, 'now', lambda: '2026-01-01T17:00:00.000+00:00')
+    for n in range(PAGE_SIZE + 2):
+        assert rpc(SNAPSHOTS if n % 2 else PATH, 'POST', envelope(n), WRITE)['status'] == 200
+    first = rpc(VERSIONS, capabilities=READ)['body']
+    assert len(first['items']) == PAGE_SIZE and first['next']
+    monkeypatch.setattr(service, 'now', lambda: '2026-01-02T00:00:00.000+00:00')
+    rpc(PATH, 'POST', envelope(PAGE_SIZE + 2), WRITE)
+    next_page = rpc(VERSIONS + '?' + urlencode({'before': first['next']}), capabilities=READ)['body']
+    assert len(next_page['items']) == 2 and next_page['next'] is None
+    assert len({item['id'] for item in first['items'] + next_page['items']}) == PAGE_SIZE + 2
+    filtered = rpc(VERSIONS + '?' + urlencode({
+        'kind': 'snapshot', 'from': '2026-01-02T00:00:00+08:00', 'until': '2026-01-02T02:00:00+08:00',
+    }), capabilities=READ)['body']
+    assert len(filtered['items']) == (PAGE_SIZE + 2) // 2
+    assert all(item['kind'] == 'snapshot' for item in filtered['items'])
+    utc = rpc(VERSIONS + '?' + urlencode({
+        'kind': 'snapshot', 'from': '2026-01-01T16:00:00Z', 'until': '2026-01-01T18:00:00Z',
+    }), capabilities=READ)['body']
+    assert filtered == utc
+    assert rpc(VERSIONS + '?' + urlencode({'from': '2026-01-02T00:00:00'}), capabilities=READ)['status'] == 400
+    assert rpc(VERSIONS + '?' + urlencode({
+        'from': '2026-01-02T00:00:00Z', 'until': '2026-01-01T00:00:00Z',
+    }), capabilities=READ)['status'] == 400
+    assert rpc(VERSIONS + '?before=broken', capabilities=READ)['status'] == 400
+    assert rpc(VERSIONS + '?kind=other', capabilities=READ)['status'] == 400
 
 
 def test_authenticator_permission_upgrade_keeps_other_features(tmp_path):
