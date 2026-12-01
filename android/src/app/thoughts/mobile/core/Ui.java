@@ -367,6 +367,14 @@ public class Ui {
           for (int y : new int[] { 4, 14 }) {
             for (int x : new int[] { 4, 14 }) c.drawRoundRect(x, y, x + 6, y + 6, 1.5f, 1.5f, p);
           }
+        } else if (id.equals("layout_rows")) {
+          c.drawRoundRect(4, 4, 20, 10, 1.5f, 1.5f, p);
+          c.drawRoundRect(4, 14, 20, 20, 1.5f, 1.5f, p);
+        } else if (id.equals("layout_columns")) {
+          c.drawRoundRect(4, 4, 10, 20, 1.5f, 1.5f, p);
+          c.drawRoundRect(14, 4, 20, 20, 1.5f, 1.5f, p);
+          c.drawLine(4, 12, 10, 12, p);
+          c.drawLine(14, 12, 20, 12, p);
         } else if (id.equals("up") || id.equals("down")) {
           int tip = id.equals("up") ? 8 : 16;
           int base = 24 - tip;

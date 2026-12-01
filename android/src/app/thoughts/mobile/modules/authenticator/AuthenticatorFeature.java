@@ -440,17 +440,18 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
       search.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
       search.setBackground(ui.flatBackground(0xfff3f0ea, 12));
       toolbar.addView(search, new LinearLayout.LayoutParams(0, ui.dp(40), 1));
+      boolean dual = twoColumns();
       layoutButton =
-          ui.button(
-              twoColumns() ? "单栏" : "双栏",
+          ui.iconButton(
+              dual ? "layout_rows" : "layout_columns",
+              dual ? "切换单栏布局" : "切换双栏布局",
               () -> {
                 getSharedPreferences("authenticator_display", MODE_PRIVATE)
                     .edit()
-                    .putBoolean("two_columns", !twoColumns())
+                    .putBoolean("two_columns", !dual)
                     .apply();
                 render();
-              },
-              false);
+              });
       toolbar.addView(layoutButton);
       addAccountButton = ui.iconButton("add", "添加账户", this::addMenu);
       toolbar.addView(addAccountButton);

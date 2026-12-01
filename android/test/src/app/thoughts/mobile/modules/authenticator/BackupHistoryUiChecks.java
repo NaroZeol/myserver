@@ -1,7 +1,6 @@
 package app.thoughts.mobile.modules.authenticator;
 
 import android.app.AlertDialog;
-import android.app.DatePickerDialog;
 import android.app.Dialog;
 import android.app.Instrumentation;
 import android.content.Intent;
@@ -20,6 +19,9 @@ import android.widget.TextView;
 import app.thoughts.mobile.MainActivity;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import org.json.JSONArray;
@@ -126,13 +128,13 @@ public final class BackupHistoryUiChecks extends Instrumentation {
       runOnMainSync(
           () -> {
             check(grid.getNumColumns() == 1, "history defaults to one column");
-            click(root, "双栏");
+            click(root, "切换双栏布局");
             grid.performItemClick(null, 1, grid.getAdapter().getItemId(1));
             click(root, "恢复此版本");
           });
       await(() -> grid.getNumColumns() == 2, "two-column layout");
       check(id(2).equals(restore.get()), "selected version passed to restore");
-      if (screenshot) saveSyntheticScreenshot(page);
+      if (screenshot) saveSyntheticScreenshot(page, "backup-history-synthetic.png");
       runOnMainSync(() -> click(root, "加载更多"));
       await(() -> grid.getCount() == 3, "second page appended");
       check("fixture-page-two".equals(request.get().getQueryParameter("before")), "cursor passed");
@@ -140,18 +142,41 @@ public final class BackupHistoryUiChecks extends Instrumentation {
       runOnMainSync(() -> click(root, "手动快照"));
       await(() -> grid.getCount() == 1, "manual snapshot filter");
       check("snapshot".equals(request.get().getQueryParameter("kind")), "snapshot query");
+      ZoneId zone = ZoneId.systemDefault();
+      LocalDate now = LocalDate.now(zone);
+      LocalDate month = now.getDayOfMonth() > 1 ? now : now.minusMonths(1);
+      LocalDate start = month.withDayOfMonth(1);
+      LocalDate end = start.plusDays(1);
       runOnMainSync(
           () -> {
             click(root, "全部日期 ▾");
-            DatePickerDialog picker = (DatePickerDialog) child.get();
-            picker.getDatePicker().updateDate(2026, 0, 2);
-            picker.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            View range = child.get().getWindow().getDecorView();
+            if (now.getDayOfMonth() == 1) click(range, "上个月");
+            click(range, start.toString());
+            check(!find(range, "应用").isEnabled(), "choose both ends before applying");
+            click(range, end.toString());
+            check(find(range, "应用").isEnabled(), "valid range can be applied");
           });
+      if (screenshot) {
+        runOnMainSync(() -> page.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE));
+        try {
+          saveSyntheticScreenshot(child.get(), "backup-date-range-synthetic.png");
+        } finally {
+          runOnMainSync(() -> page.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE));
+        }
+      }
+      runOnMainSync(() -> click(child.get().getWindow().getDecorView(), "应用"));
       await(
           () -> request.get().getQueryParameter("from") != null && grid.getCount() == 1,
-          "date query");
+          "range query");
       check(
-          request.get().getQueryParameter("until") != null, "exclusive end of selected local day");
+          OffsetDateTime.parse(request.get().getQueryParameter("from"))
+              .equals(start.atStartOfDay(zone).toOffsetDateTime()),
+          "inclusive first local day");
+      check(
+          OffsetDateTime.parse(request.get().getQueryParameter("until"))
+              .equals(end.plusDays(1).atStartOfDay(zone).toOffsetDateTime()),
+          "inclusive last local day");
 
       runOnMainSync(
           () -> {
@@ -184,19 +209,19 @@ public final class BackupHistoryUiChecks extends Instrumentation {
     }
   }
 
-  private void saveSyntheticScreenshot(BackupHistory page) throws Exception {
+  private void saveSyntheticScreenshot(Dialog page, String name) throws Exception {
     runOnMainSync(() -> page.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE));
     waitForIdleSync();
     SystemClock.sleep(350);
     Bitmap image = getUiAutomation().takeScreenshot();
     try {
-      File file =
-          new File(getTargetContext().getExternalFilesDir(null), "backup-history-synthetic.png");
+      check(image != null, "synthetic backup screenshot");
+      File file = new File(getTargetContext().getExternalFilesDir(null), name);
       try (FileOutputStream stream = new FileOutputStream(file)) {
         image.compress(Bitmap.CompressFormat.PNG, 100, stream);
       }
     } finally {
-      image.recycle();
+      if (image != null) image.recycle();
       runOnMainSync(() -> page.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE));
     }
   }

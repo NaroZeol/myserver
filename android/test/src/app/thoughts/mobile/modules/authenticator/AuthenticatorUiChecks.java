@@ -160,7 +160,7 @@ public final class AuthenticatorUiChecks extends Instrumentation {
                 find(screen.getWindow().getDecorView(), "备份") == null,
                 "backup hidden from first screen");
             View decor = screen.getWindow().getDecorView();
-            check(find(decor, "双栏") != null, "view mode toggle");
+            check(find(decor, "切换双栏布局") instanceof ImageButton, "layout icon button");
             check(find(decor, "管理 GitHub").getVisibility() == View.GONE, "menu hidden by default");
             for (int second = 1; second <= 30; second++)
               check(find(decor, second + " 秒") == null, "TOTP shows only visual progress");
@@ -286,7 +286,7 @@ public final class AuthenticatorUiChecks extends Instrumentation {
       check(sample.accounts.get(0).id.equals(initial.get(2).id), "single column move persisted");
       runOnMainSync(() -> find(decor, "完成").performClick());
       check(find(decor, "管理 GitHub").getVisibility() == View.GONE, "finish hides menus");
-      runOnMainSync(() -> find(decor, "双栏").performClick());
+      runOnMainSync(() -> find(decor, "切换双栏布局").performClick());
       waitForIdleSync();
       View meta = card(decor, "Meta"), github = card(decor, "GitHub");
       check(

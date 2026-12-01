@@ -1,8 +1,6 @@
 package app.thoughts.mobile.modules.authenticator;
 
-import android.app.DatePickerDialog;
 import android.app.Dialog;
-import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
@@ -22,6 +20,7 @@ import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.GridView;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import app.thoughts.mobile.core.Feature;
@@ -67,11 +66,12 @@ final class BackupHistory extends Dialog {
   private final Button[] kinds = new Button[KINDS.length];
   private final GridView grid;
   private final HistoryAdapter adapter = new HistoryAdapter();
-  private final Button dateButton, layoutButton, moreButton, retryButton;
+  private final Button dateButton, moreButton, retryButton;
+  private final ImageButton layoutButton;
   private final TextView state, selection;
   private final LinearLayout selectionBar;
   private int selectedKind;
-  private LocalDate day;
+  private LocalDate startDay, endDay;
   private boolean twoColumns;
   private int generation;
   private String cursor = "";
@@ -149,8 +149,10 @@ final class BackupHistory extends Dialog {
     LinearLayout controls = row();
     dateButton = ui.button("", this::pickDate, false);
     dateButton.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+    dateButton.setMaxLines(1);
+    dateButton.setEllipsize(TextUtils.TruncateAt.END);
     controls.addView(dateButton, new LinearLayout.LayoutParams(0, -2, 1));
-    layoutButton = ui.button("", this::toggleLayout, false);
+    layoutButton = ui.iconButton("layout_columns", "切换双栏布局", this::toggleLayout);
     controls.addView(layoutButton);
     root.addView(controls);
 
@@ -323,10 +325,10 @@ final class BackupHistory extends Dialog {
         Uri.parse("/authenticator/versions")
             .buildUpon()
             .appendQueryParameter("kind", KINDS[selectedKind]);
-    if (day != null) {
-      path.appendQueryParameter("from", day.atStartOfDay(zone).toOffsetDateTime().toString());
+    if (startDay != null) {
+      path.appendQueryParameter("from", startDay.atStartOfDay(zone).toOffsetDateTime().toString());
       path.appendQueryParameter(
-          "until", day.plusDays(1).atStartOfDay(zone).toOffsetDateTime().toString());
+          "until", endDay.plusDays(1).atStartOfDay(zone).toOffsetDateTime().toString());
     }
     if (!cursor.isEmpty()) path.appendQueryParameter("before", cursor);
     return path.build().toString();
@@ -343,9 +345,18 @@ final class BackupHistory extends Dialog {
       kinds[i].setTextColor(active ? Ui.BLUE : Ui.INK);
       kinds[i].setBackground(tileBackground(active));
     }
-    dateButton.setText(day == null ? "全部日期 ▾" : DATE.format(day) + " ▾");
-    layoutButton.setText(twoColumns ? "单栏" : "双栏");
-    layoutButton.setContentDescription(twoColumns ? "切换单栏布局" : "切换双栏布局");
+    String label =
+        startDay == null
+            ? "全部日期"
+            : startDay.equals(endDay)
+                ? DATE.format(startDay)
+                : DATE.format(startDay) + " – " + DATE.format(endDay);
+    dateButton.setText(label + " ▾");
+    dateButton.setContentDescription("日期范围，" + label);
+    layoutButton.setImageDrawable(Ui.icon(twoColumns ? "layout_rows" : "layout_columns", Ui.INK));
+    String layoutLabel = twoColumns ? "切换单栏布局" : "切换双栏布局";
+    layoutButton.setContentDescription(layoutLabel);
+    layoutButton.setTooltipText(layoutLabel);
   }
 
   private void renderSelection() {
@@ -361,7 +372,7 @@ final class BackupHistory extends Dialog {
             ? "正在读取版本…"
             : failed
                 ? "读取失败，请重试"
-                : "all".equals(KINDS[selectedKind]) && day == null ? "还没有备份" : "没有符合条件的版本");
+                : "all".equals(KINDS[selectedKind]) && startDay == null ? "还没有备份" : "没有符合条件的版本");
     retryButton.setVisibility(failed && !hasVersions ? View.VISIBLE : View.GONE);
     moreButton.setVisibility(
         cursor != null && (!cursor.isEmpty() || hasVersions) ? View.VISIBLE : View.GONE);
@@ -380,25 +391,14 @@ final class BackupHistory extends Dialog {
   }
 
   private void pickDate() {
-    LocalDate current = day != null ? day : LocalDate.now(zone);
-    DatePickerDialog picker =
-        new DatePickerDialog(
-            getContext(),
-            (view, year, month, date) -> {
-              day = LocalDate.of(year, month + 1, date);
-              refresh();
-            },
-            current.getYear(),
-            current.getMonthValue() - 1,
-            current.getDayOfMonth());
-    if (day != null)
-      picker.setButton(
-          DialogInterface.BUTTON_NEUTRAL,
-          "清除日期",
-          (d, w) -> {
-            day = null;
-            refresh();
-          });
+    Dialog picker =
+        new BackupDateRange(host, LocalDate.now(zone), startDay, endDay)
+            .create(
+                (start, end) -> {
+                  startDay = start;
+                  endDay = end;
+                  refresh();
+                });
     showChild.accept(picker);
   }
 
