@@ -354,9 +354,24 @@ public class Ui {
         } else if (id.equals("close")) {
           c.drawLine(6, 6, 18, 18, p);
           c.drawLine(18, 6, 6, 18, p);
+        } else if (id.equals("drag")) {
+          p.setStyle(Paint.Style.FILL);
+          for (int y = 6; y <= 18; y += 6) {
+            c.drawCircle(9, y, 1.35f, p);
+            c.drawCircle(15, y, 1.35f, p);
+          }
         } else if (id.equals("more")) {
           p.setStyle(Paint.Style.FILL);
           for (int y = 5; y <= 19; y += 7) c.drawCircle(12, y, 1.6f, p);
+        } else if (id.equals("modules")) {
+          for (int y : new int[] { 4, 14 }) {
+            for (int x : new int[] { 4, 14 }) c.drawRoundRect(x, y, x + 6, y + 6, 1.5f, 1.5f, p);
+          }
+        } else if (id.equals("up") || id.equals("down")) {
+          int tip = id.equals("up") ? 8 : 16;
+          int base = 24 - tip;
+          c.drawLine(6, base, 12, tip, p);
+          c.drawLine(12, tip, 18, base, p);
         } else if (id.equals("filter")) {
           c.drawLine(4, 6, 20, 6, p);
           c.drawLine(7, 12, 17, 12, p);
@@ -423,6 +438,23 @@ public class Ui {
           c.drawLine(10, 15, 14, 15, p);
           c.drawLine(14, 15, 16, 12, p);
           c.drawLine(16, 12, 21, 12, p);
+        } else if (id.equals("finance")) {
+          c.drawRoundRect(3, 4, 21, 20, 2, 2, p);
+          c.drawLine(7, 15, 7, 17, p);
+          c.drawLine(12, 11, 12, 17, p);
+          c.drawLine(17, 7, 17, 17, p);
+        } else if (id.equals("authenticator")) {
+          Path shield = new Path();
+          shield.moveTo(12, 2); shield.lineTo(21, 6); shield.lineTo(20, 14);
+          shield.quadTo(19, 19, 12, 22); shield.quadTo(5, 19, 4, 14);
+          shield.lineTo(3, 6); shield.close(); c.drawPath(shield, p);
+          c.drawCircle(12, 10, 2, p); c.drawLine(12, 12, 12, 16, p);
+        } else if (id.equals("gazette")) {
+          c.drawRoundRect(3, 4, 21, 20, 2, 2, p);
+          c.drawLine(7, 8, 17, 8, p);
+          c.drawRect(7, 12, 10, 16, p);
+          c.drawLine(13, 12, 17, 12, p);
+          c.drawLine(13, 16, 17, 16, p);
         } else if (id.equals("thoughts")) {
           c.drawRoundRect(5, 3, 19, 21, 2, 2, p);
           for (int y = 8; y < 18; y += 4) c.drawLine(9, y, 15, y, p);

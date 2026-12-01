@@ -16,10 +16,15 @@ public final class ServerApi {
 
   public JSONObject request(String path, String method, JSONObject body)
     throws Exception {
+    return requestWithHeaders(path, method, body).getJSONObject("body");
+  }
+
+  public JSONObject requestWithHeaders(String path, String method, JSONObject body)
+    throws Exception {
     if (transport == null) throw new ConnectionFailure(
       400,
       "请先配置服务器连接"
     );
-    return transport.request(path, method, body);
+    return transport.requestWithHeaders(path, method, body);
   }
 }

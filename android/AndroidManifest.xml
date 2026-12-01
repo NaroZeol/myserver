@@ -1,6 +1,11 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.thoughts.mobile" android:versionCode="18" android:versionName="1.12.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.thoughts.mobile" android:versionCode="26" android:versionName="1.21.0">
   <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
   <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.CAMERA" />
+  <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+  <uses-feature android:name="android.hardware.camera" android:required="false" />
+  <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+  <uses-feature android:name="android.hardware.camera.any" android:required="false" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -9,8 +14,12 @@
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
   <application android:label="myserver" android:theme="@style/AppTheme" android:icon="@drawable/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="false" android:supportsRtl="true">
+    <activity android:name="app.thoughts.mobile.modules.authenticator.AuthenticatorActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden" />
+    <service android:name="app.thoughts.mobile.shell.updates.ServerUpdateDownload" android:exported="false" android:foregroundServiceType="dataSync" />
+    <service android:name="app.thoughts.mobile.modules.finance.FinanceReminder" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
     <activity android:name="app.thoughts.mobile.shell.updates.UpdateActivity" android:exported="false" android:configChanges="orientation|screenSize" />
     <provider android:name="app.thoughts.mobile.shell.updates.UpdateFileProvider" android:authorities="app.thoughts.mobile.updates" android:exported="false" android:grantUriPermissions="true" />
     <receiver android:name="app.thoughts.mobile.shell.updates.UpdateReceiver" android:exported="true">

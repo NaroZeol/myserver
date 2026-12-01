@@ -22,9 +22,9 @@ python3 release.py prepare-build
 "$ANDROID_BUILD_TOOLS/aapt2" compile --dir build/res -o build/resources.zip
 "$ANDROID_BUILD_TOOLS/aapt2" link -o build/unsigned.apk -I "$ANDROID_JAR" --manifest build/AndroidManifest.xml -A build/assets --java build/generated build/resources.zip
 find src build/generated -name '*.java' -print > build/sources.txt
-javac -classpath build/deps/jsch-android.jar -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR:$ANDROID_BUILD_TOOLS/core-lambda-stubs.jar" -d build/classes @build/sources.txt
+javac -classpath build/deps/jsch-android.jar:build/deps/zxing-android.jar -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR:$ANDROID_BUILD_TOOLS/core-lambda-stubs.jar" -d build/classes @build/sources.txt
 jar cf build/classes.jar -C build/classes .
-"$ANDROID_BUILD_TOOLS/d8" --release --min-api 26 --lib "$ANDROID_JAR" --output build/dex build/classes.jar build/deps/jsch-android.jar
+"$ANDROID_BUILD_TOOLS/d8" --release --min-api 26 --lib "$ANDROID_JAR" --output build/dex build/classes.jar build/deps/jsch-android.jar build/deps/zxing-android.jar
 python3 - <<'PY'
 from zipfile import ZipFile, ZIP_DEFLATED
 from pathlib import Path

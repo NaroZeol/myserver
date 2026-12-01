@@ -44,6 +44,11 @@ def prepare_build(directory, environment):
     shutil.copytree(directory / 'res', build / 'res')
     shutil.rmtree(build / 'assets', ignore_errors=True)
     shutil.copytree(directory / 'assets', build / 'assets')
+    # Financial presets have one canonical catalog; both binaries consume the same IDs.
+    catalog = directory.parent / 'server/modules/finance/sources.json'
+    if catalog.is_file():
+        (build / 'assets/finance').mkdir(parents=True, exist_ok=True)
+        shutil.copy2(catalog, build / 'assets/finance/sources.json')
     repo = environment.get('MYSERVER_UPDATE_REPOSITORY', '')
     channel = environment.get('MYSERVER_UPDATE_CHANNEL', 'stable')
     branch = environment.get('MYSERVER_UPDATE_BRANCH', '')
@@ -189,6 +194,19 @@ def publish(apk, build_tools):
         print('Published ' + manifest['release_url'])
 
 
+def create_server_manifest(apk, build_tools, branch):
+    if not branch.strip() or len(branch) > 255 or any(ord(c) < 32 for c in branch):
+        raise ValueError('Invalid update branch')
+    apk = Path(apk)
+    if not 1 <= apk.stat().st_size <= 128 * 1024 * 1024:
+        raise ValueError('APK size is out of range')
+    info = apk_metadata(apk, build_tools)
+    if info['package_name'] != 'app.thoughts.mobile' or not 26 <= info['min_sdk'] <= 100:
+        raise ValueError('Unexpected APK package or platform')
+    return dict(schema=2, source='server', branch=branch, **info,
+                sha256=hashlib.sha256(apk.read_bytes()).hexdigest(), size=apk.stat().st_size)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -197,9 +215,18 @@ def main():
     release = sub.add_parser('publish')
     release.add_argument('--apk', type=Path, required=True)
     release.add_argument('--build-tools', required=True)
+    server = sub.add_parser('server-manifest', help='Inspect a signed local APK for owner-operated server publication')
+    server.add_argument('--apk', type=Path, required=True)
+    server.add_argument('--build-tools', required=True)
+    server.add_argument('--branch', default='main')
+    server.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     if args.command == 'prepare-build':
         prepare_build(args.android_dir, os.environ)
+    elif args.command == 'server-manifest':
+        value = create_server_manifest(args.apk, args.build_tools, args.branch)
+        args.output.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n')
+        print('Server update manifest: ' + str(args.output))
     else:
         publish(args.apk, args.build_tools)
 

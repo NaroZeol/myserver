@@ -1,0 +1,567 @@
+[
+  {
+    "id": "google",
+    "aliases": [
+      "Google",
+      "Google Accounts",
+      "Google Workspace",
+      "谷歌"
+    ],
+    "domains": [
+      "google.com",
+      "google.com.hk"
+    ]
+  },
+  {
+    "id": "github",
+    "aliases": [
+      "GitHub",
+      "GitHub Inc."
+    ],
+    "domains": [
+      "github.com"
+    ]
+  },
+  {
+    "id": "microsoft",
+    "aliases": [
+      "Microsoft",
+      "Microsoft account",
+      "Microsoft 365",
+      "Office 365",
+      "微软",
+      "Outlook"
+    ],
+    "domains": [
+      "microsoft.com",
+      "microsoftonline.com",
+      "live.com",
+      "outlook.com",
+      "office.com"
+    ]
+  },
+  {
+    "id": "apple",
+    "aliases": [
+      "Apple",
+      "Apple ID",
+      "Apple Account",
+      "iCloud",
+      "苹果"
+    ],
+    "domains": [
+      "apple.com",
+      "icloud.com"
+    ]
+  },
+  {
+    "id": "amazon",
+    "aliases": [
+      "Amazon",
+      "亚马逊"
+    ],
+    "domains": [
+      "amazon.com",
+      "amazon.co.jp",
+      "amazon.co.uk",
+      "amazon.de"
+    ]
+  },
+  {
+    "id": "aws",
+    "aliases": [
+      "AWS",
+      "Amazon Web Services",
+      "AWS IAM",
+      "AWS SSO"
+    ],
+    "domains": [
+      "aws.amazon.com",
+      "amazonaws.com",
+      "awsapps.com",
+      "signin.aws"
+    ]
+  },
+  {
+    "id": "discord",
+    "aliases": [
+      "Discord"
+    ],
+    "domains": [
+      "discord.com",
+      "discordapp.com"
+    ]
+  },
+  {
+    "id": "steam",
+    "aliases": [
+      "Steam",
+      "Steam Guard"
+    ],
+    "domains": [
+      "steampowered.com",
+      "steamcommunity.com"
+    ]
+  },
+  {
+    "id": "reddit",
+    "aliases": [
+      "Reddit"
+    ],
+    "domains": [
+      "reddit.com"
+    ]
+  },
+  {
+    "id": "cloudflare",
+    "aliases": [
+      "Cloudflare"
+    ],
+    "domains": [
+      "cloudflare.com"
+    ]
+  },
+  {
+    "id": "dropbox",
+    "aliases": [
+      "Dropbox"
+    ],
+    "domains": [
+      "dropbox.com"
+    ]
+  },
+  {
+    "id": "gitlab",
+    "aliases": [
+      "GitLab"
+    ],
+    "domains": [
+      "gitlab.com"
+    ]
+  },
+  {
+    "id": "bitbucket",
+    "aliases": [
+      "Bitbucket"
+    ],
+    "domains": [
+      "bitbucket.org"
+    ]
+  },
+  {
+    "id": "atlassian",
+    "aliases": [
+      "Atlassian"
+    ],
+    "domains": [
+      "atlassian.com",
+      "atlassian.net"
+    ]
+  },
+  {
+    "id": "notion",
+    "aliases": [
+      "Notion"
+    ],
+    "domains": [
+      "notion.so",
+      "notion.com"
+    ]
+  },
+  {
+    "id": "openai",
+    "aliases": [
+      "OpenAI",
+      "ChatGPT"
+    ],
+    "domains": [
+      "openai.com",
+      "chatgpt.com"
+    ]
+  },
+  {
+    "id": "slack",
+    "aliases": [
+      "Slack"
+    ],
+    "domains": [
+      "slack.com"
+    ]
+  },
+  {
+    "id": "twitch",
+    "aliases": [
+      "Twitch"
+    ],
+    "domains": [
+      "twitch.tv"
+    ]
+  },
+  {
+    "id": "meta",
+    "aliases": [
+      "Meta",
+      "Meta Account",
+      "Meta Platforms",
+      "Meta Platforms, Inc."
+    ],
+    "domains": [
+      "meta.com"
+    ]
+  },
+  {
+    "id": "facebook",
+    "aliases": [
+      "Facebook",
+      "脸书"
+    ],
+    "domains": [
+      "facebook.com"
+    ]
+  },
+  {
+    "id": "instagram",
+    "aliases": [
+      "Instagram",
+      "IG"
+    ],
+    "domains": [
+      "instagram.com"
+    ]
+  },
+  {
+    "id": "x",
+    "aliases": [
+      "X",
+      "Twitter",
+      "推特"
+    ],
+    "domains": [
+      "x.com",
+      "twitter.com"
+    ]
+  },
+  {
+    "id": "linkedin",
+    "aliases": [
+      "LinkedIn",
+      "领英"
+    ],
+    "domains": [
+      "linkedin.com"
+    ]
+  },
+  {
+    "id": "adobe",
+    "aliases": [
+      "Adobe",
+      "Adobe Creative Cloud"
+    ],
+    "domains": [
+      "adobe.com"
+    ]
+  },
+  {
+    "id": "zoom",
+    "aliases": [
+      "Zoom"
+    ],
+    "domains": [
+      "zoom.us",
+      "zoom.com"
+    ]
+  },
+  {
+    "id": "proton",
+    "aliases": [
+      "Proton",
+      "Proton Mail",
+      "ProtonMail",
+      "Proton VPN",
+      "Proton VPN Account"
+    ],
+    "domains": [
+      "proton.me",
+      "protonmail.com",
+      "protonvpn.com"
+    ]
+  },
+  {
+    "id": "bitwarden",
+    "aliases": [
+      "Bitwarden"
+    ],
+    "domains": [
+      "bitwarden.com"
+    ]
+  },
+  {
+    "id": "1password",
+    "aliases": [
+      "1Password"
+    ],
+    "domains": [
+      "1password.com",
+      "1password.ca",
+      "1password.eu"
+    ]
+  },
+  {
+    "id": "npm",
+    "aliases": [
+      "npm",
+      "npmjs"
+    ],
+    "domains": [
+      "npmjs.com",
+      "npmjs.org"
+    ]
+  },
+  {
+    "id": "docker",
+    "aliases": [
+      "Docker",
+      "Docker Hub"
+    ],
+    "domains": [
+      "docker.com",
+      "docker.io"
+    ]
+  },
+  {
+    "id": "digitalocean",
+    "aliases": [
+      "DigitalOcean",
+      "Digital Ocean"
+    ],
+    "domains": [
+      "digitalocean.com"
+    ]
+  },
+  {
+    "id": "stripe",
+    "aliases": [
+      "Stripe"
+    ],
+    "domains": [
+      "stripe.com"
+    ]
+  },
+  {
+    "id": "epicgames",
+    "aliases": [
+      "Epic Games",
+      "Epic"
+    ],
+    "domains": [
+      "epicgames.com"
+    ]
+  },
+  {
+    "id": "battledotnet",
+    "aliases": [
+      "Battle.net",
+      "Blizzard",
+      "暴雪",
+      "战网"
+    ],
+    "domains": [
+      "battle.net",
+      "blizzard.com"
+    ]
+  },
+  {
+    "id": "ubisoft",
+    "aliases": [
+      "Ubisoft",
+      "Uplay",
+      "Ubisoft Connect",
+      "育碧"
+    ],
+    "domains": [
+      "ubisoft.com"
+    ]
+  },
+  {
+    "id": "roblox",
+    "aliases": [
+      "Roblox"
+    ],
+    "domains": [
+      "roblox.com"
+    ]
+  },
+  {
+    "id": "bilibili",
+    "aliases": [
+      "Bilibili",
+      "哔哩哔哩",
+      "B站"
+    ],
+    "domains": [
+      "bilibili.com"
+    ]
+  },
+  {
+    "id": "xbox",
+    "aliases": [
+      "Xbox",
+      "Xbox Live"
+    ],
+    "domains": [
+      "xbox.com"
+    ]
+  },
+  {
+    "id": "playstation",
+    "aliases": [
+      "PlayStation",
+      "PlayStation Network",
+      "PSN",
+      "索尼"
+    ],
+    "domains": [
+      "playstation.com",
+      "sonyentertainmentnetwork.com"
+    ]
+  },
+  {
+    "id": "tiktok",
+    "aliases": [
+      "TikTok"
+    ],
+    "domains": [
+      "tiktok.com"
+    ]
+  },
+  {
+    "id": "shopify",
+    "aliases": [
+      "Shopify"
+    ],
+    "domains": [
+      "shopify.com",
+      "myshopify.com"
+    ]
+  },
+  {
+    "id": "paypal",
+    "aliases": [
+      "PayPal"
+    ],
+    "domains": [
+      "paypal.com"
+    ],
+    "asset": "finance/source-icons/paypal.png"
+  },
+  {
+    "id": "binance",
+    "aliases": [
+      "Binance",
+      "Binance.US",
+      "币安"
+    ],
+    "domains": [
+      "binance.com",
+      "binance.us"
+    ],
+    "asset": "finance/source-icons/binance.png"
+  },
+  {
+    "id": "coinbase",
+    "aliases": [
+      "Coinbase"
+    ],
+    "domains": [
+      "coinbase.com"
+    ],
+    "asset": "finance/source-icons/coinbase.png"
+  },
+  {
+    "id": "kraken",
+    "aliases": [
+      "Kraken"
+    ],
+    "domains": [
+      "kraken.com"
+    ],
+    "asset": "finance/source-icons/kraken.png"
+  },
+  {
+    "id": "okx",
+    "aliases": [
+      "OKX",
+      "OKEx",
+      "欧易"
+    ],
+    "domains": [
+      "okx.com",
+      "okex.com"
+    ],
+    "asset": "finance/source-icons/okx.png"
+  },
+  {
+    "id": "wise",
+    "aliases": [
+      "Wise",
+      "TransferWise"
+    ],
+    "domains": [
+      "wise.com",
+      "transferwise.com"
+    ],
+    "asset": "finance/source-icons/wise.png"
+  },
+  {
+    "id": "alipay",
+    "aliases": [
+      "Alipay",
+      "支付宝"
+    ],
+    "domains": [
+      "alipay.com"
+    ],
+    "asset": "finance/source-icons/alipay.png"
+  },
+  {
+    "id": "wechat",
+    "aliases": [
+      "WeChat",
+      "Weixin",
+      "微信"
+    ],
+    "domains": [
+      "wechat.com",
+      "weixin.qq.com"
+    ],
+    "asset": "finance/source-icons/wechat.png"
+  },
+  {
+    "id": "jd",
+    "aliases": [
+      "JD",
+      "JD.com",
+      "京东"
+    ],
+    "domains": [
+      "jd.com"
+    ],
+    "asset": "finance/source-icons/jd.png"
+  },
+  {
+    "id": "schwab",
+    "aliases": [
+      "Charles Schwab",
+      "CharlesSchwab",
+      "Schwab",
+      "Charles Schwab & Co.",
+      "嘉信理财",
+      "嘉信证券"
+    ],
+    "domains": [
+      "schwab.com",
+      "schwab.co.uk"
+    ],
+    "asset": "finance/source-icons/schwab.png"
+  }
+]

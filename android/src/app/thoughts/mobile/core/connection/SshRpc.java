@@ -21,6 +21,11 @@ public final class SshRpc {
 
   public JSONObject request(String path, String method, JSONObject body)
     throws Exception {
+    return requestWithHeaders(path, method, body).getJSONObject("body");
+  }
+
+  JSONObject requestWithHeaders(String path, String method, JSONObject body)
+    throws Exception {
     Session session = null;
     ChannelExec channel = null;
     try {
@@ -68,7 +73,7 @@ public final class SshRpc {
         status,
         result.optString("error", "请求失败")
       );
-      return result;
+      return response;
     } catch (JSchException e) {
       throw SshConnection.failure(e, false);
     } finally {

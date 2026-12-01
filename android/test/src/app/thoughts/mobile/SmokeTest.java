@@ -18,6 +18,8 @@ import app.thoughts.mobile.core.connection.ShellIdentity;
 import app.thoughts.mobile.core.connection.SshConnection;
 import app.thoughts.mobile.modules.inbox.InboxUiChecks;
 import app.thoughts.mobile.modules.inbox.TransferChecks;
+import app.thoughts.mobile.modules.finance.FinanceUiChecks;
+import app.thoughts.mobile.modules.finance.FinanceRpcChecks;
 import app.thoughts.mobile.modules.server.ServerChecks;
 import app.thoughts.mobile.modules.server.PortForwardChecks;
 import app.thoughts.mobile.modules.terminal.TerminalChecks;
@@ -78,6 +80,22 @@ public final class SmokeTest extends Instrumentation {
       .commit();
     Bundle result = new Bundle();
     MainActivity activity = null;
+    if ("updates-ssh".equals(arguments.getString("mode"))) {
+      try {
+        app.thoughts.mobile.shell.updates.ServerUpdateRpcChecks.run(this, arguments);
+        result.putString("stream", "PASS: real SSH server update catalog, foreground download and APK verification\n");
+        finish(-1, result);
+      } catch (Throwable error) { result.putString("stream", "FAIL: " + android.util.Log.getStackTraceString(error)); finish(1, result); }
+      return;
+    }
+    if ("updates".equals(arguments.getString("mode"))) {
+      try {
+        app.thoughts.mobile.shell.updates.UpdateChecks.run(this);
+        result.putString("stream", "PASS: GitHub/server update sources, resumable foreground downloads, source isolation and APK verification\n");
+        finish(-1, result);
+      } catch (Throwable error) { result.putString("stream", "FAIL: " + android.util.Log.getStackTraceString(error)); finish(1, result); }
+      return;
+    }
     if ("key".equals(arguments.getString("mode"))) {
       try {
         result.putString(
@@ -89,6 +107,16 @@ public final class SmokeTest extends Instrumentation {
         result.putString("stream", "FAIL: " + e);
         finish(1, result);
       }
+      return;
+    }
+    if ("finance".equals(arguments.getString("mode")) || "finance-checkout".equals(arguments.getString("mode"))) {
+      try {
+        activity = (MainActivity) startActivitySync(new Intent(getTargetContext(), MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        FinanceUiChecks.run(this, activity, "finance-checkout".equals(arguments.getString("mode")));
+        result.putString("stream", "PASS: native financial recording, custom subitems, failed writes, history, server isolation and chart axes\n");
+        finish(-1, result);
+      } catch (Throwable error) { result.putString("stream", "FAIL: " + android.util.Log.getStackTraceString(error)); finish(1, result); }
+      finally { if (activity != null) { MainActivity screen = activity; runOnMainSync(screen::finish); } }
       return;
     }
     if ("visual".equals(arguments.getString("mode"))) {
@@ -236,8 +264,8 @@ public final class SmokeTest extends Instrumentation {
       final MainActivity screen = activity;
       runOnMainSync(() -> {
         check(
-          screen.activeFeature().equals("server"),
-          "The application must open on the server workspace"
+          screen.activeFeature().equals(screen.startupPage()),
+          "The application must open on the selected startup page"
         );
         check(
           findButton(screen.getWindow().getDecorView(), "记录") == null,
@@ -294,9 +322,7 @@ public final class SmokeTest extends Instrumentation {
           (EditText) find(screen.getWindow().getDecorView(), "想法内容")
         ).setText("Unsent draft")
       );
-      runOnMainSync(() ->
-        findButton(screen.getWindow().getDecorView(), "设置").performClick()
-      );
+      runOnMainSync(() -> screen.navigate("settings"));
       waitForIdleSync();
       check(
         "Unsent draft".equals(
@@ -446,6 +472,7 @@ public final class SmokeTest extends Instrumentation {
       ServerChecks.run(this, screen);
       InteractionChecks.run(this, screen);
       InboxUiChecks.run(this, screen);
+      FinanceUiChecks.run(this, screen);
       result.putString(
         "stream",
         "PASS: native launch, offline capture, list rendering, draft persistence, edit/delete/restore/clear flows, feedback/search/cursor retention, in-flight edit preservation, SSH PTY and renderer, private inbox resumable transfers\n"
@@ -687,6 +714,7 @@ public final class SmokeTest extends Instrumentation {
       "Read-only server listener discovery must work over SSH"
     );
     PortForwardChecks.run(getTargetContext(), restored);
+    FinanceRpcChecks.run(restored);
     check(
       DeviceAccess.authorize(getTargetContext(), restored, null, false)
         .optString("transport")

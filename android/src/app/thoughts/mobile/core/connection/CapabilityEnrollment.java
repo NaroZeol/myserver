@@ -19,7 +19,9 @@ public final class CapabilityEnrollment {
     String capability,
     Runnable onSuccess
   ) {
-    if (!"inbox.read".equals(capability) && !"inbox.write".equals(capability)) {
+    boolean finance = "finance.read".equals(capability) || "finance.write".equals(capability);
+    boolean authenticator = "authenticator.read".equals(capability) || "authenticator.write".equals(capability);
+    if (!finance && !authenticator && !"inbox.read".equals(capability) && !"inbox.write".equals(capability)) {
       throw new IllegalArgumentException("Unsupported permission request");
     }
     ServerProfile profile = host.serverProfile();
@@ -31,7 +33,7 @@ public final class CapabilityEnrollment {
     Ui ui = new Ui(host);
     LinearLayout form = ui.column();
     form.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), ui.dp(12));
-    form.addView(ui.text("允许这台设备读取、上传和管理收件箱。", 15, Ui.INK));
+    form.addView(ui.text(authenticator ? "允许这台设备保存和读取验证器的加密备份。" : finance ? "允许这台设备读取和管理财务记录。" : "允许这台设备读取、上传和管理收件箱。", 15, Ui.INK));
     EditText password = new EditText(host.activity());
     password.setSingleLine(true);
     password.setHint("SSH 登录密码");
@@ -40,7 +42,7 @@ public final class CapabilityEnrollment {
     );
     if (!reuseKey) form.addView(password);
     AlertDialog dialog = new AlertDialog.Builder(host.activity())
-      .setTitle("启用收件箱")
+      .setTitle(authenticator ? "启用验证器备份" : finance ? "启用财务" : "启用收件箱")
       .setView(form)
       .setNegativeButton("取消", null)
       .setPositiveButton("启用", null)
@@ -62,7 +64,7 @@ public final class CapabilityEnrollment {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText("正在启用…");
         host.executor().execute(() -> {
           try {
-            JSONObject session = DeviceAccess.enableInbox(profile, secret);
+            JSONObject session = authenticator ? DeviceAccess.enableAuthenticator(profile, secret) : finance ? DeviceAccess.enableFinance(profile, secret) : DeviceAccess.enableInbox(profile, secret);
             host.activity().runOnUiThread(() -> {
               if (
                 host.activity().isFinishing() || host.activity().isDestroyed()

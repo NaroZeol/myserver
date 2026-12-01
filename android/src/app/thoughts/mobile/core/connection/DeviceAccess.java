@@ -54,6 +54,21 @@ public final class DeviceAccess {
   /** Grant just the inbox permissions, using existing shell authority when available. */
   public static JSONObject enableInbox(ServerProfile profile, byte[] password)
     throws Exception {
+    return enableCapabilities(profile, password, "inbox.read,inbox.write");
+  }
+
+  public static JSONObject enableFinance(ServerProfile profile, byte[] password)
+    throws Exception {
+    return enableCapabilities(profile, password, "finance.read,finance.write");
+  }
+
+  public static JSONObject enableAuthenticator(ServerProfile profile, byte[] password)
+    throws Exception {
+    return enableCapabilities(profile, password, "authenticator.read,authenticator.write");
+  }
+
+  private static JSONObject enableCapabilities(ServerProfile profile, byte[] password, String capabilities)
+    throws Exception {
     Session session = null;
     boolean passwordAuthentication = password != null;
     try {
@@ -65,7 +80,7 @@ public final class DeviceAccess {
             new DeviceKey(ShellIdentity.keyId(profile))
           );
       if (password != null) Arrays.fill(password, (byte) 0);
-      registerRpc(session, " --add-capabilities inbox.read,inbox.write");
+      registerRpc(session, " --add-capabilities " + capabilities);
     } catch (JSchException e) {
       throw SshConnection.failure(e, passwordAuthentication);
     } finally {

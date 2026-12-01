@@ -8,9 +8,9 @@ mkdir -p build/test/classes build/test/dex
 cp test/AndroidManifest.xml build/test/AndroidManifest.xml
 "$ANDROID_BUILD_TOOLS/aapt2" link -o build/test/unsigned.apk -I "$ANDROID_JAR" --manifest build/test/AndroidManifest.xml
 find test/src -name '*.java' -print > build/test/sources.txt
-javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR:$ANDROID_BUILD_TOOLS/core-lambda-stubs.jar" -classpath build/classes:build/deps/jsch-android.jar -d build/test/classes @build/test/sources.txt
+javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR:$ANDROID_BUILD_TOOLS/core-lambda-stubs.jar" -classpath build/classes:build/deps/jsch-android.jar:build/deps/zxing-android.jar -d build/test/classes @build/test/sources.txt
 jar cf build/test/classes.jar -C build/test/classes .
-"$ANDROID_BUILD_TOOLS/d8" --release --min-api 26 --lib "$ANDROID_JAR" --classpath build/classes.jar --output build/test/dex build/test/classes.jar
+"$ANDROID_BUILD_TOOLS/d8" --release --min-api 26 --lib "$ANDROID_JAR" --classpath build/classes.jar --classpath build/deps/zxing-android.jar --output build/test/dex build/test/classes.jar
 python3 - <<'PY'
 from zipfile import ZipFile, ZIP_DEFLATED
 with ZipFile('build/test/unsigned.apk','a',ZIP_DEFLATED) as f:f.write('build/test/dex/classes.dex','classes.dex')
@@ -39,6 +39,12 @@ if [[ "${MYSERVER_COMPILE_TEST_ONLY:-0}" != 1 ]]; then
     adb shell wm size reset
     adb shell wm density reset
   fi
+  adb shell am instrument -w app.thoughts.mobile.test/app.thoughts.mobile.LaunchChecks | tee build/test/launch.txt
+  if ! grep -q 'PASS: startup settings' build/test/launch.txt; then exit 1; fi
+  adb shell am instrument -w app.thoughts.mobile.test/app.thoughts.mobile.modules.authenticator.AuthenticatorUiChecks | tee build/test/authenticator.txt
+  if ! grep -q 'PASS: authenticator' build/test/authenticator.txt; then exit 1; fi
+  adb shell am instrument -w app.thoughts.mobile.test/app.thoughts.mobile.modules.authenticator.MigrationScanChecks | tee build/test/migration.txt
+  if ! grep -q 'independent migration fixtures through camera frames' build/test/migration.txt; then exit 1; fi
   adb pull "/sdcard/Android/data/$apk_package/files/screenshots" build/test/ || true
   if ! grep -q 'PASS: native launch' build/test/result.txt ||
      ! grep -q 'PASS: visual review' build/test/visual.txt ||

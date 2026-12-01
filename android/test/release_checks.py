@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Publication boundary tests; no signing keys, GitHub access or Android SDK required."""
 import importlib.util
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,31 @@ META = dict(package_name='app.thoughts.mobile', version_code=100123, version_nam
 
 
 class ReleaseChecks(unittest.TestCase):
+    def test_local_server_manifest_uses_verified_apk_identity_without_ci(self):
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / 'local.apk'
+            apk.write_bytes(b'signed APK bytes')
+            with patch.object(release, 'apk_metadata', return_value=META):
+                value = release.create_server_manifest(apk, 'tools', 'main')
+            self.assertEqual(value['source'], 'server')
+            self.assertEqual(value['schema'], 2)
+            self.assertEqual(value['sha256'], hashlib.sha256(apk.read_bytes()).hexdigest())
+            self.assertEqual(value['size'], apk.stat().st_size)
+            self.assertEqual(value['certificate_sha256'], META['certificate_sha256'])
+            self.assertNotIn('repository', value)
+            self.assertNotIn('commit', value)
+
+    def test_local_server_manifest_rejects_other_packages_and_bad_branches(self):
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / 'local.apk'
+            apk.write_bytes(b'APK')
+            with patch.object(release, 'apk_metadata', return_value=dict(META, package_name='other.app')):
+                with self.assertRaises(ValueError):
+                    release.create_server_manifest(apk, 'tools', 'main')
+            for branch in ('', 'a\nb', 'x' * 256):
+                with self.assertRaises(ValueError):
+                    release.create_server_manifest(apk, 'tools', branch)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='myserver-release-check-')
         self.addCleanup(self.temporary.cleanup)
@@ -41,6 +67,26 @@ class ReleaseChecks(unittest.TestCase):
 
     def environment(self, **changes):
         return dict(GITHUB_EVENT_NAME='push', GITHUB_REF_TYPE='branch', GITHUB_REPOSITORY='example/project', GITHUB_REF_NAME='feature/inbox', GITHUB_SHA=SHA, GITHUB_RUN_NUMBER='123', **changes)
+
+    def test_financial_presets_are_injected_from_the_shared_server_catalog(self):
+        root = self.android()
+        canonical = root.parent / 'server/modules/finance/sources.json'
+        canonical.parent.mkdir(parents=True)
+        canonical.write_text('[{"id":"ibkr","name":"盈透证券","kind":"investment","aliases":["IBKR"]}]')
+        release.prepare_build(root, {})
+        self.assertEqual((root / 'build/assets/finance/sources.json').read_bytes(), canonical.read_bytes())
+        self.assertFalse((root / 'assets/finance/sources.json').exists())
+
+    def test_every_preset_has_a_pinned_local_icon(self):
+        repo = Path(__file__).resolve().parents[2]
+        entries = json.loads((repo / 'server/modules/finance/sources.json').read_text())
+        icons = repo / 'android/assets/finance/source-icons'
+        provenance = {entry['id']:entry for entry in json.loads((icons / 'provenance.json').read_text())}
+        for entry in entries:
+            with self.subTest(source=entry['id']):
+                data = (icons / (entry['id'] + '.png')).read_bytes()
+                self.assertTrue(data.startswith(b'\x89PNG\r\n\x1a\n'))
+                self.assertEqual(hashlib.sha256(data).hexdigest(), provenance[entry['id']]['sha256'])
 
     def test_local_build_has_no_hardcoded_update_repository(self):
         root = self.android()

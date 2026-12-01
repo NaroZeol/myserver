@@ -1,0 +1,330 @@
+[
+  {
+    "id": "google",
+    "source": "https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg",
+    "license": "Google brand mark from FirebaseUI assets; copyright Google Inc.",
+    "source_sha256": "cbe9772630b9b72daf7c14eab28c6c86f88e07da9cb08487544e022e385ede1f",
+    "png_sha256": "b32349c2906264563b174a27bed54f8ab7f54413b092156e585a35cb81eb812c",
+    "processing": "Rasterized on a transparent 96 \u00d7 96 canvas with the original four colors"
+  },
+  {
+    "id": "github",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/github.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "3bf8cceead820aec50d4ee825a3fd02c5a1cd6665cc9cf4cbf3d9c8861a204bb",
+    "png_sha256": "014685d780090f2b494c1d1198a1adbd94fc5cd6b0d691692bd0a6688432f1de",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "microsoft",
+    "source": "https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.7.2/svgs/brands/microsoft.svg",
+    "license": "CC-BY-4.0 (Font Awesome by Fonticons, Inc.)",
+    "source_sha256": "f0df231c68b7e464ae6dc3081a019300c738fddbbfca151c7062fb26c0c779e4",
+    "png_sha256": "21bf87c956c21197d979de2fede7e7f94827f0f2b95424917ebc58852ae4338e",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "apple",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/apple.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "2a1509dccd25e6d2bc7a11a8e52941077e1a48555e192ce638699b9f083c2a7c",
+    "png_sha256": "158770513af74165228487f796ea2553c0902f67a562ab8d21de6db547c67ddd",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "amazon",
+    "source": "https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.7.2/svgs/brands/amazon.svg",
+    "license": "CC-BY-4.0 (Font Awesome by Fonticons, Inc.)",
+    "source_sha256": "5696da9332dfcba2cbc158cdd8a192d17c36b3b0fb609608befab455a90ee2f9",
+    "png_sha256": "6cd057ad3c2b9b0399b178f4520ca172a160144511d2a100b65de21bf503828b",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "aws",
+    "source": "https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.7.2/svgs/brands/aws.svg",
+    "license": "CC-BY-4.0 (Font Awesome by Fonticons, Inc.)",
+    "source_sha256": "d155716548c296d583f1f36ef237645ba45fa9360d997c95ffedd11ba8e3c9d6",
+    "png_sha256": "ff1a2bca69446d1d07b65e6946c3abbaca0d67c6fec6877c08516a0ba59670dd",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "discord",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/discord.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "1d364b72c9eaf1fe37d17ca88cd8fb541308dc0f3b09e2ab3b824f380b3493d5",
+    "png_sha256": "33e3cba7ffe743ae58386faa72afebb5c071ab861129718b431bbffdbdb990ed",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "steam",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/steam.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "5eef8f31106b81956ed908490bcf8c73abe476aa58bb9041acdf70b0d42ebcae",
+    "png_sha256": "6da6a72577a6886a663c8df7f92ff1cc17cd6323a76a4e37ee5ee519240b9972",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "reddit",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/reddit.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "00e5008d56567543cf956561e61d5bf9bf629f520c7488a4d9a00164c29dd8ba",
+    "png_sha256": "e101066d18a25ac90b6df74bf1c1017fff91646153c7bf4837c82db1c21f5394",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "cloudflare",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/cloudflare.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "408096d99907fd99e0863cb5d73f77a72537c6a85fd8d5e2704178a83a891f08",
+    "png_sha256": "8593adf7273299371b56bcdba09563ad36e06edfa2c9cac47b33c2b123381071",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "dropbox",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/dropbox.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "1c9ea4ac8e318f3f6a598568df1a38ece03b7bc52a3a72d48c9e760340d7aeec",
+    "png_sha256": "0b4452cf9b3f6e1a2fcab92ac08a15de67b1ed3b4bbd759fe33920693babd19d",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "gitlab",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/gitlab.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "c7c39058bd1b6f9f40334383bd5136bb8c5ba5e6a24200f2d1f18365e2526e28",
+    "png_sha256": "01c695d3be46123f2e652a33ccd2e4367e2c6aad07f69c4d9ae1b513cc70b971",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "bitbucket",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/bitbucket.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "887f3bbce5d63f56958fb3dbe3c1b850314ef71a1f21dd5f2099637f01e4b241",
+    "png_sha256": "2548f9c9adcc7001ea01c7a8837937c499f498b2648b5c8d4a532815c16b1a6e",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "atlassian",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/atlassian.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "88a88e7a09df2ab7d2e6beefc1c6d8393073fdea18616a4bcc25a30145228edf",
+    "png_sha256": "6ed4a30bbd1e8ef7422d05cd718a129d0fbd3aef0687606787c7e9e35fef719b",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "notion",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/notion.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "b17d2a2b592a06252efef522d5205f0c7a958f748d40df1011ed081417e42f85",
+    "png_sha256": "28ef2da6339e834949b751d3ff7defd7ea8c7f3de92387307d50e6251189afda",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "openai",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/12.4.0/icons/openai.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "2b4a04ddc2395b20d168694d3850ce2050a702c4a0cdeb4d8b31b9a970481a8c",
+    "png_sha256": "a680baf236d69c5a0cbc38254b10c2c78f57f30bfe98c5d027cdf36e8312f719",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "slack",
+    "source": "https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.7.2/svgs/brands/slack.svg",
+    "license": "CC-BY-4.0 (Font Awesome by Fonticons, Inc.)",
+    "source_sha256": "10f01b8581b962de4fb20745d43d305f0f4eb169bd3d0de88ff353804a77ea99",
+    "png_sha256": "880f24dbdea03f183cc247a3562410e1747e15569bea6d086b8d1e7cf8e64845",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "twitch",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/twitch.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "dbe27bc02a01b8d89b6259cacef328c9fa70bb13c29f38c36eb1421863f6f0b6",
+    "png_sha256": "e029d67a810d4cab9049abbd92942e2765b382190baa0f7f26a4999ea0210fc9",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "meta",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/meta.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "e3e9db62f59dc477e5917687349b8aa9685b841d40300c1afad60ad85075cd2e",
+    "png_sha256": "4ad2bda3151d6e907afebed5d66d23a41ac2e2b43c4d5cfd28b190389f65c90e",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "facebook",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/facebook.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "b06d18d844ed621b89faffb1a33440cc0ec4f1ffea9f36191f50db19a47c59a6",
+    "png_sha256": "a56a1fd7b5a340862ac18d9f6a942cf8c163bef17d979f7b6775fff88034d4a8",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "instagram",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/instagram.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "f53af2d1fc5292ba1433b5c1faf50005ce6a997fa302d1816989929f379a59dc",
+    "png_sha256": "ee607de20c764f9007b96803a7b784f9044760cc6d3d32ba3d1eccb6c86d4463",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "x",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/x.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "693e68863eceb8dc9f72e2acd386ab9c20a10858dab2c076212f7084cb7a32fe",
+    "png_sha256": "1ad4cb8ff4dfde05d17cd7301b69bdd7c067cbd74c00791574bcfff819269e78",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "linkedin",
+    "source": "https://raw.githubusercontent.com/FortAwesome/Font-Awesome/6.7.2/svgs/brands/linkedin.svg",
+    "license": "CC-BY-4.0 (Font Awesome by Fonticons, Inc.)",
+    "source_sha256": "cd560ce8da99a254b1ea67f07a0da048c3e6e764146102160fc73fbab67d72b0",
+    "png_sha256": "6590156dbb77a9ed7fb218ff044d1d10d6cb7ef4f576f11693dc8a77b89f25be",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "adobe",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/12.4.0/icons/adobe.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "f52f92ca8caa174286ecd26be270f1667dc800f0a5c23af3defba59a24711688",
+    "png_sha256": "2ed6f2ec902d6e32c7964f012a7398d1012d210af34762d247c3f284fa356311",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "zoom",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/zoom.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "da5b2f13d38ca61c88a227f58e3bebcbcbb55412d97678ecff49ae7c603f9a7b",
+    "png_sha256": "71e434cd7bb4ffbcddcad88af7c632456ef86eddbdc371fcfc7c6c9d4c84a8f8",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "proton",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/proton.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "755b547e0849804d770e119acfb85db1e480cf813c820541657a04fa44193c43",
+    "png_sha256": "55b989842f4ca93c6ab3d83f23efa70cf3dbf41d9043730d4db223f15f25fcd7",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "bitwarden",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/bitwarden.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "024626ec72d252bded6042e9e38052440bada37a36064edd415fac18be1e6824",
+    "png_sha256": "0f9802fcf9a176e3e385b24c57cd0e650b5471e1f503fc0f8dd0e65547081f1a",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "1password",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/1password.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "7153e7c2de67386c02835960855f627769573039aeb03e89577c7fb7f94f0c44",
+    "png_sha256": "194af66c0a86cc6e552a22cc891e273e78757250425137d1084879acbff804ff",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "npm",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/npm.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "00b410dc2c839cfa62910a065eaf28a48cbdb4babe503cf34d475cc94ba03be1",
+    "png_sha256": "7029c4eb47642e4ad276423518eb01b88893d87d36fa03133a05d62dae1d306b",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "docker",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/docker.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "65571291c261ef869c31540a38f3ca0f0ee3bb73f179c172211c8860f19a6359",
+    "png_sha256": "374c77b49f6e6122ea97ddf463e3aaaf1697a91ab15efdb73d55344e94a1480a",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "digitalocean",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/digitalocean.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "21c374a43a70f8a833ea6c84c904e64f5a20586714b1e0a16b34cb1d9cf29998",
+    "png_sha256": "bb59d84ee343f140af01244f5cfe0e529743e6dca61a82295706911645a21c2f",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "stripe",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/stripe.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "130c6d957b8977f5eda2928267b9df531ca038a400a801765d263801bb1bd870",
+    "png_sha256": "a936663297b6dbbff5b28d5772693d9e728b5c2b09004a5c75cc627f1aaaa5a1",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "epicgames",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/epicgames.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "a19b1eb5a46edc11a7dc7f1ce6fa1701ea4e4cf451feec88441c523f4b50cde3",
+    "png_sha256": "5d14990fffaaf525624e78ffdc3c79e30a6cb8da201a72d854f9e6b4bee4e465",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "battledotnet",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/battledotnet.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "78206c9c5e7fd24803cd50cd5c71c3bb1b02def42ca4f5d186e318eb9e247b7e",
+    "png_sha256": "bd5d0a23896b9a7531ebadf50fafc81d6014e141c4e1b9f121985b8a61c3baef",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "ubisoft",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/ubisoft.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "acc82ae60c2615201906e42f6bdbaa4d78379c43b07a3c74f98a6c630ff1e0b8",
+    "png_sha256": "5818658174c351102ef8fcc2db91a8a4111f7f2337f02a0bb217088439096138",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "roblox",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/roblox.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "9245b2f23fde91a5ef34f36aea32c1bf08a1a1254c08b86e7f060a4f72986234",
+    "png_sha256": "d45071f20d35bda3d4b1a54ad8f8d7da4e56b182c9c64e5c66d17ac2928b88eb",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "bilibili",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/bilibili.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "0b31005ccf765a9d37be2c42f1d36e44572ccadb088250626d9905ae5d4f3d21",
+    "png_sha256": "bd5446128c503274ca6c4d21c737908a29a8a45d2d13cce9f226112db8b24613",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "xbox",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/12.4.0/icons/xbox.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "c5ec61839e921542b3581d9aab7d72b822200975c4b508ea4f9bc02ce4c6f025",
+    "png_sha256": "ac06bf9635d0c5897918ef5633077166ab5436db676923544019292e89d30955",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "playstation",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/playstation.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "b68b4d7b63443759b9c4d77a5501c5758eeae06a6d594d278d5eb6cb4d3dbbe4",
+    "png_sha256": "1b269e045804d0ca744d43a9332bf212ebabf3b552c1484ff559eec97d4ae397",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "tiktok",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/tiktok.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "6f54ac8d325faacea8935bdc44cbed60206a6b408641799e5fea1cba7c1a0af7",
+    "png_sha256": "1522cc6b9916a26fbcb875de852a7534c7b22526ba3fe361c89ae92a57722f21",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  },
+  {
+    "id": "shopify",
+    "source": "https://raw.githubusercontent.com/simple-icons/simple-icons/4d29a35c954699b389a834aacc97dd6e7e74143c/icons/shopify.svg",
+    "license": "CC0-1.0 (Simple Icons)",
+    "source_sha256": "a5ea31f53511bb0b3663cb73ff96eaa8d0451fe9cad586625adfc02b729e4d4d",
+    "png_sha256": "759d7c44fa6b83eb11ef64d41bd6eafbc5120c72b8294d394a365bff6e4179c9",
+    "processing": "Colored and rasterized on a transparent 96 \u00d7 96 canvas"
+  }
+]

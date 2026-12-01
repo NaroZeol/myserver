@@ -20,6 +20,11 @@ import app.thoughts.mobile.core.connection.ServerProfile;
 import app.thoughts.mobile.modules.inbox.InboxFeature;
 import app.thoughts.mobile.modules.inbox.InboxFiles;
 import app.thoughts.mobile.modules.inbox.InboxShareActivity;
+import app.thoughts.mobile.modules.finance.FinanceFeature;
+import app.thoughts.mobile.modules.finance.FinanceReminder;
+import app.thoughts.mobile.modules.authenticator.AuthenticatorFeature;
+import app.thoughts.mobile.modules.gazette.GazetteFeature;
+import app.thoughts.mobile.shell.NavigationSettings;
 import app.thoughts.mobile.modules.server.ServerFeature;
 import app.thoughts.mobile.modules.thoughts.Store;
 import app.thoughts.mobile.modules.thoughts.Sync;
@@ -48,6 +53,8 @@ public final class MainActivity extends Activity implements ThoughtsHost {
   private ServerApi api;
   private ThoughtsModule thoughts;
   private InboxFeature inbox;
+  private AuthenticatorFeature authenticator;
+  private NavigationSettings navigation;
   private Ui ui;
   private Feature active;
   private String current = "server",
@@ -88,16 +95,22 @@ public final class MainActivity extends Activity implements ThoughtsHost {
     api = new ServerApi(ServerProfile.load(this));
     ui = new Ui(this);
     thoughts = new ThoughtsModule(this);
+    navigation = new NavigationSettings(this, features);
+    authenticator = new AuthenticatorFeature(this);
+    add(authenticator);
     add(new ServerFeature(this));
     inbox = new InboxFeature(this);
     add(inbox);
+    add(new FinanceFeature(this));
     add(thoughts.screen());
-    add(new SettingsFeature(this));
+    add(new GazetteFeature(this));
+    add(new SettingsFeature(this, navigation));
+    current = startupPage();
     if (state != null) {
-      current = state.getString("feature", "server");
+      current = state.getString("feature", current);
       boolean oldEditor = current.equals("capture");
       if (oldEditor || current.equals("notes")) current = "thoughts";
-      if (!features.containsKey(current)) current = "server";
+      if (!features.containsKey(current)) current = startupPage();
       thoughts.page(state.getBoolean("thoughts_editor", oldEditor));
       remoteExport = state.getBoolean("remote_export");
     }
@@ -154,6 +167,8 @@ public final class MainActivity extends Activity implements ThoughtsHost {
   protected void onResume() {
     super.onResume();
     foreground = true;
+    FinanceReminder.changedServer(this);
+    FinanceReminder.check(this);
     app.thoughts.mobile.shell.updates.UpdateManager.automatic(this);
     InboxFiles.resumeInstall(this);
     if (active != null) active.resume();
@@ -179,6 +194,11 @@ public final class MainActivity extends Activity implements ThoughtsHost {
       registered = false;
     }
     super.onPause();
+  }
+
+  protected void onDestroy() {
+    if (authenticator != null) authenticator.destroy();
+    super.onDestroy();
   }
 
   public void onConfigurationChanged(
@@ -245,6 +265,7 @@ public final class MainActivity extends Activity implements ThoughtsHost {
         app.thoughts.mobile.modules.server.PortForwardService.stop(this);
       account.clear();
       api = new ServerApi(profile);
+      FinanceReminder.changedServer(this);
       getSharedPreferences("server_status", 0).edit().clear().commit();
       features.put("server", new ServerFeature(this));
       status("服务器配置已保存");
@@ -252,6 +273,10 @@ public final class MainActivity extends Activity implements ThoughtsHost {
     } catch (Exception e) {
       status(e.getMessage());
     }
+  }
+
+  public String startupPage() {
+    return navigation.startupPage();
   }
 
   public String activeFeature() {
@@ -349,6 +374,8 @@ public final class MainActivity extends Activity implements ThoughtsHost {
       View.ACCESSIBILITY_LIVE_REGION_POLITE
     );
     ScrollView scroll = new ScrollView(this);
+    // Keep the page still when a pull starts at the scroll boundary.
+    scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
     scroll.setFillViewport(true);
     scroll.setClipToPadding(false);
     scroll.setVerticalScrollBarEnabled(false);
@@ -377,31 +404,15 @@ public final class MainActivity extends Activity implements ThoughtsHost {
     ui.divider(root);
     LinearLayout nav = new LinearLayout(this);
     nav.setPadding(0, ui.dp(8), 0, 0);
-    for (Feature feature : features.values()) {
+    java.util.List<Feature> pinned = navigation.pinnedModules();
+    boolean activePinned = false;
+    for (Feature feature : pinned) {
       boolean selected = current.equals(feature.id());
-      Button button = ui.button(
-        feature.label(),
-        () -> navigate(feature.id()),
-        false
-      );
-      button.setTextSize(11);
-      button.setTextColor(selected ? Ui.INK : Ui.MUTED);
-      button.setPadding(ui.dp(4), ui.dp(8), ui.dp(4), ui.dp(6));
-      button.setMinWidth(0);
-      button.setMinimumWidth(0);
-      button.setSelected(selected);
-      button.setBackground(ui.flatBackground(Ui.PAPER, 0));
-      Drawable icon = ui.icon(feature.id(), selected ? Ui.INK : Ui.MUTED);
-      icon.setBounds(0, 0, ui.dp(24), ui.dp(24));
-      button.setCompoundDrawables(null, icon, null, null);
-      button.setCompoundDrawablePadding(ui.dp(5));
-      LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-        0,
-        ui.dp(62),
-        1
-      );
-      params.setMargins(ui.dp(2), 0, ui.dp(2), 0);
-      nav.addView(button, params);
+      activePinned |= selected;
+      addNavigationButton(nav, feature.label(), feature.id(), selected, () -> navigate(feature.id()));
+    }
+    if (pinned.size() < features.size()) {
+      addNavigationButton(nav, "模块", "modules", !activePinned, navigation::showModules);
     }
     root.addView(nav);
     // Give the editor the available height while typing; navigation returns with the keyboard dismissed.
@@ -418,6 +429,35 @@ public final class MainActivity extends Activity implements ThoughtsHost {
     });
     setContentView(root);
     if (changed && foreground) active.resume();
+  }
+
+  private void addNavigationButton(
+    LinearLayout nav, String label, String iconId, boolean selected, Runnable action
+  ) {
+    Button button = ui.button(label, action, false);
+    button.setTextSize(11);
+    button.setTextColor(selected ? Ui.INK : Ui.MUTED);
+    button.setPadding(0, ui.dp(8), 0, ui.dp(6));
+    button.setMaxLines(1);
+    button.setContentDescription(label);
+    button.setAutoSizeTextTypeUniformWithConfiguration(
+      9, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP
+    );
+    button.setMinWidth(0);
+    button.setMinimumWidth(0);
+    button.setSelected(selected);
+    button.setBackground(ui.flatBackground(Ui.PAPER, 0));
+    Drawable icon = ui.icon(iconId, selected ? Ui.INK : Ui.MUTED);
+    icon.setBounds(0, 0, ui.dp(24), ui.dp(24));
+    button.setCompoundDrawables(null, icon, null, null);
+    button.setCompoundDrawablePadding(ui.dp(5));
+    LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+      0,
+      ui.dp(62),
+      1
+    );
+    params.setMargins(ui.dp(2), 0, ui.dp(2), 0);
+    nav.addView(button, params);
   }
 
   public void authorizationChanged() {
@@ -586,11 +626,17 @@ public final class MainActivity extends Activity implements ThoughtsHost {
     int[] results
   ) {
     super.onRequestPermissionsResult(request, permissions, results);
+    if (authenticator != null) authenticator.onRequestPermissionsResult(request, permissions, results);
     if (inbox != null) inbox.onRequestPermissionsResult(request);
+    if (request == FinanceReminder.PERMISSION) {
+      FinanceReminder.check(this);
+      if (current.equals("finance")) redraw();
+    }
   }
 
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
+    if (authenticator != null) authenticator.onActivityResult(request, result, data);
     if (inbox != null && inbox.onActivityResult(request, result, data)) return;
     if (request != 41 || result != RESULT_OK || data == null) return;
     android.net.Uri uri = data.getData();

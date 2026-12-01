@@ -12,6 +12,10 @@ RPC 进程以 SSH 账户权限运行，设置 `umask 0077`，限制请求大小�
 
 ## 数据与凭据
 
+财务快照、来源与提醒设置位于服务器数据库，使用独立的 `finance.read` / `finance.write` 权限，不进入 Gist 发布。App 的财务金额只在当前进程内显示，本地只缓存服务器身份、提醒计划及通知授权提示状态；更换服务器后清除上一台的计划并拒绝旧请求回调。数据库事务内检查版本并计算整数分合计，拒绝陈旧写入。财务界面禁止截图，日常备份包含财务记录。
+
+财务自动汇率由服务器通过 HTTPS 从固定的 Frankfurter 接口获取，只发送支持的币种与查询日期，不发送财务金额、账户名称或备注。参考汇率缓存在服务器数据库；保存快照时使用用户确认的汇率，不联网重估历史金额。
+
 服务器地址、账户、Gist 目标和签名配置由使用者设置。`.env`、数据库、私钥、keystore 和安装包构建目录不进入 Git。GitHub 写入凭据仅保存在服务器受保护文件中，发布内容不包含设备或配置。
 
 收件箱与公开想法的数据、权限和分享入口相互独立，内容不会进入 Gist。文件以随机标识存储，显示名称不参与路径拼接；上传完成并校验后才可领取。网页下载主动内容使用附件响应，上传的 HTML 不作为管理页面执行。私有存储不等同端到端加密，服务器账户和 root 仍可读取文件。完整备份包含数据库与已完成附件，不包含登录令牌、设备私钥或未完成传输。
@@ -20,7 +24,7 @@ Android 分享接收仅导入 `content://` 附件，暂存于 App 私有目录�
 
 图片预览和缩略图使用私有缓存，只有明确选择「保存到相册」才写入系统媒体库。网页预览核验媒体格式并限制大小；HTML 和 SVG 按纯文本处理，预览响应不允许脚本执行。
 
-App 更新使用配置仓库的公开 GitHub Releases，经 HTTPS 获取发布信息。下载后校验大小、SHA-256、包名、版本与签名，再保存为 App 内部私有安装包；系统安装器只获得该私有副本的临时只读权限。下载完成广播不被当作成功凭据，仍检查本应用的下载任务与安装包。所有分支使用同一包名及长期发布签名，更新只匹配所选分支，手机和服务器无需 GitHub 写入凭据。
+App 更新可选择公开 GitHub Releases（HTTPS）或当前已核验服务器（受限 SSH）。服务器仅向具有 `system.read` 的设备开放管理员明确发布的 APK，不开放普通收件箱文件或发布写入能力。候选版本、缓存和下载任务绑定来源及服务器公钥，切换服务器时拒绝旧任务回调。下载后校验大小、SHA-256、包名、版本与签名，再保存为 App 内部私有安装包；系统安装器只获得该私有副本的临时只读权限。下载完成广播不被当作成功凭据，仍检查本应用的下载任务与安装包。所有分支使用同一包名及长期发布签名，更新只匹配所选分支，手机和服务器无需 GitHub 写入凭据。
 
 终端 WebView 只加载 APK 内固定资源，禁止网络、文件、content URI、外部页面和 OSC 52 剪贴板写入。终端内容不落日志或磁盘，终端与密码窗口禁止截图。手机或服务器账户被控制后，其现有授权仍可能被使用，应及时撤销对应设备密钥。
 
@@ -31,3 +35,29 @@ App 更新使用配置仓库的公开 GitHub Releases，经 HTTPS 获取发布�
 测试任务和 PR 只使用临时测试签名，无权读取发布密钥。主线和开发分支均在两套原生测试通过后，由独立发布任务使用同一份发布签名 secrets 重新签署已测试 APK。签名文件不上传 artifact，并在任务结束时清理。原生 SSH 测试在一次性环境运行，不访问生产服务器或写入生产 Gist。
 
 服务端测试覆盖设备认证、能力校验、路由限制、密钥撤销、请求边界、无网络 RPC、发布重试和部署回滚；App 测试覆盖主机核验、独立终端授权、一次授权后的密钥复用、内置键盘输入与 WebView 隔离。发布前应检查依赖公告、凭据扫描结果及实际签名，不能仅依赖测试通过。
+
+## Authenticator vault
+
+The 2FA module is independent of Thoughts/Gist and Inbox. OTP seeds, labels and backup
+passwords must never be logged, sent as intents, exported as plaintext files, or sent to
+server RPC. QR images are decoded locally with a pinned ZXing dependency. Native windows
+use FLAG_SECURE and disable autofill/state saving. Local vault files always use
+AndroidKeyStore AES-GCM encryption. Optional strong biometric/device credential protection
+uses an authentication-bound key; disabling it explicitly re-encrypts with a separate
+non-auth-bound key so codes can be viewed directly. Mode changes require device confirmation
+and commit atomically. The mode is authenticated as file AAD; legacy v1 files retain protection.
+New vaults default to direct access. Plaintext sessions are wiped on backgrounding or leaving
+the feature; protected sessions also expire after four minutes. Server backup encryption is
+independent of this setting.
+
+Recovery backups use a separate user passphrase (PBKDF2-HMAC-SHA256, 600,000 iterations,
+16-byte random salt) and AES-256-GCM with fresh 12-byte nonces and authenticated format
+metadata. Only ciphertext envelopes go to the SSH server. `authenticator.read` and
+`authenticator.write` are separately enforced capabilities. The server independently retains up
+to 30 immutable automatic backups and 30 manual snapshots. A missing password cannot be
+recovered. SSH credentials must remain recoverable independently of the lost phone.
+Historical backups retain deleted accounts and earlier passphrases until aged out.
+A malicious server can delete/replay snapshots; ciphertext authentication does not prove
+freshness or availability. Android/Java Strings cannot be reliably zeroized; mutable secret
+buffers are cleared where possible, without claiming protection from a compromised OS.
+See [docs/authenticator.md](docs/authenticator.md) for recovery format and operating limits.
