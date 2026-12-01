@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import json
 import sqlite3
 from urllib.parse import urlencode
@@ -54,12 +55,11 @@ def test_rejects_unbounded_or_plaintext_payloads(rpc, field, value):
 
 def test_unlimited_storage_and_bounded_legacy_history(rpc):
     assert rpc(RETENTION, capabilities=READ)['body']['limits'] == dict(automatic=None, snapshots=None)
-    oldest = {}
     for path in (PATH, SNAPSHOTS):
-        oldest[path] = rpc(path, 'POST', envelope(), WRITE)['body']['id']
+        oldest = rpc(path, 'POST', envelope(), WRITE)['body']['id']
         for n in range(2, 502):
             assert rpc(path, 'POST', envelope(n), WRITE)['status'] == 200
-        assert rpc(PATH + '/' + oldest[path], capabilities=READ)['status'] == 200
+        assert rpc(PATH + '/' + oldest, capabilities=READ)['status'] == 200
     legacy = rpc(PATH, capabilities=READ)['body']['items']
     assert len(legacy) == LEGACY_DISPLAY
     assert all('envelope' not in item for item in legacy)
@@ -116,6 +116,18 @@ def test_manual_version_and_retention_permissions(rpc, monkeypatch):
     assert [item['kind'] for item in items].count('automatic') == 2
     assert [item['kind'] for item in items].count('snapshot') == 1
     assert rpc(SNAPSHOTS, 'POST', dict(early, name='must stay encrypted'), WRITE)['status'] == 400
+
+
+def test_retention_keeps_latest_insert_at_same_timestamp(rpc, monkeypatch):
+    from modules.authenticator import service
+    monkeypatch.setattr(service, 'now', lambda: '2026-01-01T17:00:00.000+00:00')
+    assert rpc(RETENTION, 'PUT', dict(automatic=1, snapshots=None), WRITE)['status'] == 200
+    earlier, later = sorted((envelope(1), envelope(2)), key=lambda value:
+        hashlib.sha256(service.validate(value).encode('ascii')).hexdigest(), reverse=True)
+    assert rpc(PATH, 'POST', earlier, WRITE)['status'] == 200
+    saved = rpc(PATH, 'POST', later, WRITE)
+    assert saved['status'] == 200
+    assert rpc(PATH, capabilities=READ)['body']['items'] == [saved['body']]
 
 
 def test_versions_page_with_ties_and_local_date_filter(rpc, monkeypatch):

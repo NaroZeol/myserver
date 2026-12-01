@@ -143,7 +143,7 @@ def prune(connection, table, limit):
     if limit is None:
         return
     connection.execute(f"""DELETE FROM {table} WHERE id IN
-        (SELECT id FROM {table} ORDER BY created_at DESC,id DESC LIMIT -1 OFFSET ?)""", (limit,))
+        (SELECT id FROM {table} ORDER BY created_at DESC,rowid DESC LIMIT -1 OFFSET ?)""", (limit,))
 
 
 def set_retention(connection, request):
