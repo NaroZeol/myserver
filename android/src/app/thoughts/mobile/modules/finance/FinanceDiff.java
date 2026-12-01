@@ -17,6 +17,14 @@ final class FinanceDiff {
     return (value > 0 ? "+" : value < 0 ? "−" : "") + Money.format(Math.abs(value));
   }
 
+  static JSONObject account(JSONObject record, String id) {
+    return record == null ? null : FinanceModel.find(record.optJSONArray("rows"), "sourceId", id);
+  }
+
+  static JSONObject item(JSONObject account, String id) {
+    return FinanceModel.find(array(account), "id", id);
+  }
+
   static final class Entry {
     final String id;
     final JSONObject before, after;

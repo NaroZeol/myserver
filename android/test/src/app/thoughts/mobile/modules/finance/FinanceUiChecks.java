@@ -171,7 +171,7 @@ public final class FinanceUiChecks {
       JSONArray summaries = new JSONArray();
       JSONObject detailed = null;
       for (JSONObject record : records) {
-        summaries.put(FinanceModel.copy(record));
+        summaries.put(summary(record));
         if (detailed == null && record.optJSONArray("rows") != null) detailed = record;
       }
       JSONArray active = new JSONArray(), archived = new JSONArray();
@@ -199,6 +199,12 @@ public final class FinanceUiChecks {
       for (JSONObject value : records)
         if (id.equals(value.optString("id"))) return FinanceModel.copy(value);
       return null;
+    }
+
+    private JSONObject summary(JSONObject record) {
+      JSONObject value = FinanceModel.copy(record);
+      value.remove("rows");
+      return value;
     }
 
     public JSONObject request(ServerProfile profile, String path, String method, JSONObject body)
@@ -241,7 +247,7 @@ public final class FinanceUiChecks {
           JSONArray result = new JSONArray();
           for (JSONObject record : records)
             if (record.optString("date").compareTo(before) < 0)
-              result.put(FinanceModel.copy(record));
+              result.put(summary(record));
           return new JSONObject().put("items", result).put("has_more", false);
         }
         if (method.equals("GET"))
@@ -731,8 +737,8 @@ public final class FinanceUiChecks {
           "A historical checkout exposed current write actions");
       click(test, "支付宝");
       node(test, "余额宝", 0);
-      check(nodes(test, "保存").isEmpty(), "A checked-out account opened an editable form");
-      click(test, "关闭");
+      check(nodes(test, "更新余额").isEmpty(), "A checked-out account exposed a write action");
+      click(test, "返回");
       screenshot(test, main, "finance-checkout.png");
       test.runOnMainSync(feature[0]::refresh);
       node(test, "历史视图 · " + old.getString("date"), 0);
@@ -831,23 +837,57 @@ public final class FinanceUiChecks {
     JSONObject alipay = FinanceModel.find(rows, "sourceId", "alipay");
     alipay.put("assets", 10000);
     alipay.getJSONArray("items").getJSONObject(0).put("assets", 10000);
+    JSONObject wechat = FinanceModel.find(rows, "sourceId", "wechat");
+    wechat
+        .put("assets", 70000)
+        .put(
+            "items",
+            new JSONArray(
+                "[{\"id\":\"usd\",\"name\":\"美元活期\",\"currency\":\"USD\",\"rate\":\"7\",\"native_assets\":10000,\"assets\":70000,\"cny_assets\":70000}]"));
+    LocalDate today = LocalDate.parse(FinanceModel.today());
+    LocalDate comparisonStart = today.minusMonths(1);
     JSONObject older =
         new JSONObject()
             .put("id", "focused-old")
-            .put("date", LocalDate.parse(FinanceModel.today()).minusMonths(1).toString())
+            .put("date", comparisonStart.toString())
             .put("mode", "sources")
             .put("rows", rows)
-            .put("assets", 10000)
+            .put("assets", 80000)
             .put("liabilities", 0)
-            .put("note", "");
+            .put("note", "月末记录");
     memory.records.add(older);
+    JSONObject earliest =
+        FinanceModel.copy(older)
+            .put("id", "focused-earliest")
+            .put("date", comparisonStart.minusDays(7).toString())
+            .put("assets", 73000);
+    JSONObject earlierWechat =
+        FinanceModel.find(earliest.getJSONArray("rows"), "sourceId", "wechat");
+    earlierWechat.put("assets", 63000);
+    earlierWechat
+        .getJSONArray("items")
+        .getJSONObject(0)
+        .put("assets", 63000)
+        .put("cny_assets", 63000)
+        .put("native_assets", 9000);
+    memory.records.add(earliest);
+    memory.records.add(
+        new JSONObject()
+            .put("id", "focused-total")
+            .put("date", today.minusDays(1).toString())
+            .put("mode", "total")
+            .put("assets", 120000)
+            .put("liabilities", 0)
+            .put("note", ""));
     JSONObject latest =
         FinanceModel.copy(older)
             .put("id", "focused-latest")
-            .put("date", FinanceModel.today())
-            .put("assets", 172000);
-    JSONObject wechat = FinanceModel.find(latest.getJSONArray("rows"), "sourceId", "wechat");
-    wechat
+            .put("date", today.toString())
+            .put("assets", 172000)
+            .put("note", "");
+    JSONObject latestWechat =
+        FinanceModel.find(latest.getJSONArray("rows"), "sourceId", "wechat");
+    latestWechat
         .put("currency", "CNY")
         .put("rate", "1")
         .put("assets", 162000)
@@ -882,11 +922,21 @@ public final class FinanceUiChecks {
     node(test, "后来添加", 0);
     node(test, "USD 100.00", 0);
     node(test, "HKD 1,000.00", 0);
+    check(nodes(test, "对比余额").isEmpty(), "The overview exposed per-account actions");
+    screenshot(test, main, "finance-overview-grid.png");
+    click(test, "支付宝");
+    node(test, "余额宝", 0);
     if (android.os.Build.VERSION.SDK_INT >= 29) {
       opensFullScreen(test, main.getWindow().getDecorView(), "支付宝");
       click(test, "取消");
     }
-    screenshot(test, main, "finance-overview-grid.png");
+    click(test, "余额宝");
+    node(test, "细分项对比", 0);
+    node(test, "金额变化 · 人民币", 0);
+    node(test, "¥ 0.00", 0);
+    click(test, "返回");
+    click(test, "返回");
+    scopedComparison(test, main, memory);
     click(test, "批量更新");
     check(nodes(test, "币安").isEmpty(), "Unused account cluttered the default monthly form");
     click(test, "添加账户");
@@ -920,6 +970,9 @@ public final class FinanceUiChecks {
     click(test, "全部记录");
     String day = memory.record("focused-old").getString("date");
     click(test, day);
+    node(test, "月末记录", 0);
+    node(test, "在首页查看", 0);
+    screenshot(test, main, "finance-record-detail.png");
     click(test, "在首页查看");
     node(test, "历史视图 · " + day, 0);
     node(test, "币安", 0);
@@ -930,8 +983,15 @@ public final class FinanceUiChecks {
         "Historical view leaked later membership or write actions");
     click(test, "支付宝");
     node(test, "余额宝", 0);
-    check(nodes(test, "保存").isEmpty(), "Historical account is editable");
-    click(test, "关闭");
+    check(nodes(test, "更新余额").isEmpty(), "Historical account is editable");
+    click(test, "对比余额");
+    node(test, "账户对比", 0);
+    node(test, "净值变化 · 人民币", 0);
+    node(test, day + " ▾", 0);
+    node(test, memory.record("focused-earliest").getString("date") + " ▾", 0);
+    click(test, "返回");
+    node(test, "余额宝", 0);
+    click(test, "返回");
     screenshot(test, main, "finance-checkout.png");
     click(test, "返回最新");
     node(test, "后来添加", 0);
@@ -973,15 +1033,63 @@ public final class FinanceUiChecks {
     node(test, "盈透证券", 0);
   }
 
+  private static void scopedComparison(Instrumentation test, MainActivity main, Memory memory)
+      throws Exception {
+    long revision = memory.revision;
+    int rateRequests = memory.rateRequests;
+    String latest = memory.record("focused-latest").toString();
+    click(test, "微信");
+    node(test, "美元余额", 0);
+    node(test, "港元余额", 0);
+    screenshot(test, main, "finance-account-detail.png");
+    click(test, "对比余额");
+    node(test, "账户对比", 0);
+    node(test, "净值变化 · 人民币", 0);
+    node(test, "+¥ 920.00", 0);
+    node(test, "USD · 原币", 0);
+    node(test, "HKD · 原币", 0);
+    check(
+        nodes(test, "净资产变化 · 人民币").isEmpty() && nodes(test, "支付宝").isEmpty(),
+        "Scoped comparison included unrelated portfolio values");
+    screenshot(test, main, "finance-account-compare.png");
+    click(test, "返回");
+    click(test, "美元余额");
+    node(test, "细分项对比", 0);
+    node(test, "金额变化 · 人民币", 0);
+    node(test, "+¥ 20.00", 0);
+    node(test, "¥ 700.00", 0);
+    node(test, "¥ 720.00", 0);
+    node(test, "USD 0.00", 0);
+    click(test, "选择起始记录");
+    check(
+        nodes(test, memory.record("focused-total").getString("date")).isEmpty(),
+        "Aggregate-only records were offered for subitem comparison");
+    click(test, memory.record("focused-earliest").getString("date"));
+    node(test, "+¥ 90.00", 0);
+    node(test, "¥ 630.00", 0);
+    node(test, "+USD 10.00", 0);
+    screenshot(test, main, "finance-subitem-compare.png");
+    click(test, "返回");
+    click(test, "港元余额");
+    node(test, "未记录", 0);
+    node(test, "¥ 900.00", 0);
+    check(nodes(test, "+¥ 900.00").isEmpty(), "A missing subitem was treated as zero");
+    click(test, "返回");
+    click(test, "返回");
+    check(
+        memory.revision == revision
+            && memory.rateRequests == rateRequests
+            && latest.equals(memory.record("focused-latest").toString()),
+        "Comparing saved balances made a write or fetched live exchange rates");
+  }
+
   private static void opensFullScreen(Instrumentation test, View root, String label) {
     test.runOnMainSync(
         () -> {
-          View tile = findLabel(root, label);
-          while (tile != null && !tile.isClickable())
-            tile = tile.getParent() instanceof View ? (View) tile.getParent() : null;
-          check(tile != null, "Missing account tile: " + label);
+          View edit = findLabel(root, "更新余额");
+          check(edit != null && edit.isClickable(), "Missing balance editor action: " + label);
           List<View> before = android.view.inspector.WindowInspector.getGlobalWindowViews();
-          check(tile.performClick(), "Cannot open account tile: " + label);
+          check(edit.performClick(), "Cannot open account editor: " + label);
           for (View view : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
             if (before.contains(view) || findLabel(view, label) == null) continue;
             android.view.WindowManager.LayoutParams size =
@@ -989,8 +1097,10 @@ public final class FinanceUiChecks {
             check(size.width == -1 && size.height == -1,
                 "Account editor opened at " + size.width + " × " + size.height
                     + " before its fullscreen relayout");
-            check(findLabel(view, "保存后净资产 · 人民币") != null,
-                "Account editor preview must be populated before the first frame");
+            check(findLabel(view, "余额宝") != null,
+                "Account amounts must be populated before the first frame");
+            check(findLabel(view, "保存后净资产 · 人民币") == null,
+                "The single-account editor contains a portfolio preview");
             return;
           }
           throw new AssertionError("Missing account editor window: " + label);

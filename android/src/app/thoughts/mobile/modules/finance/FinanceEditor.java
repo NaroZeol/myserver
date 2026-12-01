@@ -67,7 +67,17 @@ final class FinanceEditor extends FinanceUi {
                 ? (requestedDate == null ? FinanceModel.today() : requestedDate)
                 : editing.getString("date"),
             this::dateChanged);
-    field(form, "日期", date);
+    if (selectedSource == null) field(form, "日期", date);
+    else {
+      LinearLayout dateRow = new LinearLayout(activity);
+      dateRow.setGravity(Gravity.CENTER_VERTICAL);
+      TextView label = text("日期", 13, MUTED);
+      label.setLabelFor(date.getId());
+      dateRow.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+      date.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+      dateRow.addView(date);
+      form.addView(dateRow);
+    }
     LinearLayout tabs = new LinearLayout(activity);
     totalMode =
         button(
@@ -132,11 +142,13 @@ final class FinanceEditor extends FinanceUi {
       updateAccountPicker();
     }
     form.addView(sourceFields);
-    preview = column();
-    preview.setPadding(dp(16), dp(16), dp(16), dp(16));
-    preview.setBackground(flatBackground(SELECTED, 12));
-    space(form, 14);
-    form.addView(preview);
+    if (selectedSource == null) {
+      preview = column();
+      preview.setPadding(dp(16), dp(16), dp(16), dp(16));
+      preview.setBackground(flatBackground(SELECTED, 12));
+      space(form, 14);
+      form.addView(preview);
+    } else preview = null;
     note = input("添加备注", false);
     note.setSingleLine(true);
     note.setContentDescription("财务备注");
@@ -149,7 +161,7 @@ final class FinanceEditor extends FinanceUi {
     field(form, "备注（可选）", note);
     dateNote = text("", 12, MUTED);
     space(form, 10);
-    form.addView(dateNote);
+    if (selectedSource == null) form.addView(dateNote);
     error = text("", 12, ALERT);
     error.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     form.addView(error);
@@ -316,7 +328,17 @@ final class FinanceEditor extends FinanceUi {
     sourceFields.setVisibility(bySource ? View.VISIBLE : View.GONE);
     totalMode.setTextColor(bySource ? MUTED : BLUE);
     sourceMode.setTextColor(bySource ? BLUE : MUTED);
-    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!pendingRates() && !feature.saving());
+    Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+    save.setEnabled(!pendingRates() && !feature.saving());
+    String day = date.getText().toString();
+    boolean replacing =
+        editing == null && FinanceModel.find(state.optJSONArray("snapshots"), "date", day) != null;
+    save.setText(replacing ? "更新当日记录" : "保存");
+    if (preview == null) {
+      error.setText("");
+      return;
+    }
+    dateNote.setText(replacing ? "将更新 " + day + " 的记录" : "");
     preview.removeAllViews();
     preview.addView(text("保存后净资产 · 人民币", 12, MUTED));
     try {
@@ -328,7 +350,7 @@ final class FinanceEditor extends FinanceUi {
       value.setMaxLines(1);
       space(preview, 8);
       preview.addView(value);
-      if (bySource && selectedSource == null) {
+      if (bySource) {
         int remaining = 0;
         JSONArray rows = record.getJSONArray("rows");
         for (int i = 0; i < rows.length(); i++)
@@ -337,11 +359,6 @@ final class FinanceEditor extends FinanceUi {
             remaining++;
         preview.addView(text(remaining == 0 ? "账户已确认" : remaining + " 个账户沿用上次余额", 11, MUTED));
       }
-      JSONObject sameDate =
-          FinanceModel.find(state.optJSONArray("snapshots"), "date", record.getString("date"));
-      boolean replacing = editing == null && sameDate != null;
-      dateNote.setText(replacing ? "将更新 " + record.getString("date") + " 的记录" : "");
-      dialog.getButton(AlertDialog.BUTTON_POSITIVE).setText(replacing ? "更新当日记录" : "保存");
       error.setText("");
     } catch (Exception ignored) {
       preview.addView(text("—", 26, MUTED));
@@ -701,17 +718,24 @@ final class FinanceEditor extends FinanceUi {
       LinearLayout.LayoutParams iconSize = new LinearLayout.LayoutParams(dp(28), dp(28));
       iconSize.setMargins(0, 0, dp(10), 0);
       heading.addView(icon, iconSize);
-      TextView title = text(row.optString("name"), 15, INK);
-      title.setTypeface(Typeface.create("sans-serif-medium", 0));
-      title.setSingleLine(true);
-      title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-      heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-      accountTotal.setContentDescription("账户净值（人民币）");
-      accountTotal.setMaxWidth(dp(160));
       accountTotal.setMaxLines(1);
-      accountTotal.setAutoSizeTextTypeUniformWithConfiguration(
-          10, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-      heading.addView(accountTotal);
+      if (selectedSource == null) {
+        TextView title = text(row.optString("name"), 15, INK);
+        title.setTypeface(Typeface.create("sans-serif-medium", 0));
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        accountTotal.setContentDescription("账户净值（人民币）");
+        accountTotal.setMaxWidth(dp(160));
+        accountTotal.setAutoSizeTextTypeUniformWithConfiguration(
+            10, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        heading.addView(accountTotal);
+      } else {
+        accountTotal.setTypeface(Typeface.create("sans-serif-medium", 0));
+        accountTotal.setAutoSizeTextTypeUniformWithConfiguration(
+            12, 18, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        heading.addView(accountTotal, new LinearLayout.LayoutParams(0, -2, 1));
+      }
       heading.addView(iconButton("more", "账户操作" + row.optString("name"), this::openActions));
       view.addView(heading);
       space(view, 12);
@@ -751,12 +775,14 @@ final class FinanceEditor extends FinanceUi {
             checkpoint.setText(value ? "已确认" : "沿用上次");
             update();
           });
-      checkpoint.setText(checked.isChecked() ? "已确认" : initialZero ? "待填写" : "沿用上次");
-      checkpoint.setGravity(Gravity.END);
-      view.addView(checkpoint);
-      confirm = button(checked.isChecked() ? "已确认" : "余额未变", () -> checked.setChecked(true), false);
-      confirm.setTextSize(11);
-      actions.addView(confirm, new LinearLayout.LayoutParams(0, -2, 1));
+      if (selectedSource == null) {
+        checkpoint.setText(checked.isChecked() ? "已确认" : initialZero ? "待填写" : "沿用上次");
+        checkpoint.setGravity(Gravity.END);
+        view.addView(checkpoint);
+        confirm = button(checked.isChecked() ? "已确认" : "余额未变", () -> checked.setChecked(true), false);
+        confirm.setTextSize(11);
+        actions.addView(confirm, new LinearLayout.LayoutParams(0, -2, 1));
+      } else actions.setGravity(Gravity.END);
       manageItems =
           button(
               "管理资产项",
@@ -784,7 +810,9 @@ final class FinanceEditor extends FinanceUi {
           new AlertDialog.Builder(activity)
               .setTitle(original.optString("name"))
               .setItems(
-                  new String[] {"添加资产项", "管理资产项", "添加负债", "余额未变"},
+                  selectedSource == null
+                      ? new String[] {"添加资产项", "管理资产项", "添加负债", "余额未变"}
+                      : new String[] {"添加资产项", "管理资产项", "添加负债"},
                   (dialog, which) -> {
                     if (which == 0) add();
                     else if (which == 1) manageItems.performClick();
@@ -934,8 +962,10 @@ final class FinanceEditor extends FinanceUi {
                   false);
           assetArea.addView(merge);
         }
-        subtotal = text("", 12, MUTED);
-        assetArea.addView(subtotal);
+        if (selectedSource == null) {
+          subtotal = text("", 12, MUTED);
+          assetArea.addView(subtotal);
+        }
       }
       Button add = button("＋ 添加资产项", this::add, false);
       add.setTextColor(BLUE);

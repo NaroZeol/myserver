@@ -30,7 +30,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
 
   private final Transport transport;
   private final FinanceSources icons;
-  private JSONObject data, selected, checkedOut;
+  private JSONObject data, selected, checkedOut, accountSource;
   private ServerProfile renderedProfile;
   private FinanceCompare comparison;
   private String page = "overview", allocation = "assets", failure = "";
@@ -61,6 +61,8 @@ public final class FinanceFeature extends FinanceUi implements Feature {
 
   public String title() {
     checkProfile();
+    if (page.equals("account")) return accountSource.optString("name");
+    if (page.equals("compare") && comparison != null) return comparison.title();
     return page.equals("overview")
         ? "财务"
         : page.equals("sources")
@@ -78,7 +80,11 @@ public final class FinanceFeature extends FinanceUi implements Feature {
       returnLatest();
       return;
     }
-    page = page.equals("compare") || page.equals("detail") ? "history" : "overview";
+    if (page.equals("compare")) page = accountSource == null ? "history" : "account";
+    else {
+      page = page.equals("detail") ? "history" : "overview";
+      accountSource = null;
+    }
     comparison = null;
     selected = null;
     host.redraw();
@@ -86,6 +92,8 @@ public final class FinanceFeature extends FinanceUi implements Feature {
 
   public String headerAction() {
     if (data == null) return "";
+    if (page.equals("account"))
+      return checkedOut == null && host.account().can("finance.write") ? "更新余额" : "";
     if (page.equals("overview") && checkedOut != null) return "返回最新";
     if (page.equals("history")) {
       JSONArray records = data.optJSONArray("snapshots");
@@ -102,6 +110,10 @@ public final class FinanceFeature extends FinanceUi implements Feature {
   }
 
   public void performHeaderAction() {
+    if (page.equals("account")) {
+      editor(null, accountSource.optString("id"));
+      return;
+    }
     if (page.equals("overview") && checkedOut != null) {
       returnLatest();
       return;
@@ -161,7 +173,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
     if (!FinanceReminder.same(renderedProfile, current)) {
       generation++;
       loading = writing = enableNeeded = false;
-      data = selected = checkedOut = null;
+      data = selected = checkedOut = accountSource = null;
       comparison = null;
       failure = "";
       page = "overview";
@@ -193,7 +205,8 @@ public final class FinanceFeature extends FinanceUi implements Feature {
     tools.addView(state, new LinearLayout.LayoutParams(0, -2, 1));
     tools.addView(iconButton("sync", "刷新财务", this::refresh));
     if (data == null
-        || (!page.equals("overview") && !page.equals("compare"))
+        || page.equals("history")
+        || page.equals("sources")
         || loading
         || !failure.isEmpty()) surface.addView(tools);
     if (data == null) {
@@ -205,6 +218,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
       return;
     }
     if (page.equals("compare") && comparison != null) comparison.render(surface);
+    else if (page.equals("account")) renderAccount(surface);
     else if (page.equals("sources")) renderSources(surface);
     else if (page.equals("history")) renderHistory(surface);
     else if (page.equals("detail") && selected != null) renderDetail(surface);
@@ -454,6 +468,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
     loading = false;
     checkedOut = null;
     selected = null;
+    accountSource = null;
     page = "overview";
     host.redraw();
   }
@@ -626,14 +641,12 @@ public final class FinanceFeature extends FinanceUi implements Feature {
       } else if (balance == null || source.optBoolean("legacy")) {
         originalsArea.addView(text(balance == null ? "尚未记录" : "历史余额", 10, MUTED));
       }
-      String id = source.optString("id");
-      if (checkedOut != null) {
-        card.setOnClickListener(v -> showAccount(source, balance));
-        card.setFocusable(true);
-      } else if (host.account().can("finance.write")) {
-        card.setOnClickListener(v -> editor(null, id));
-        card.setFocusable(true);
-      }
+      card.setOnClickListener(
+          v -> {
+            accountSource = source;
+            go("account");
+          });
+      card.setFocusable(true);
       LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(0, -1, 1);
       size.setMargins(visible % 2 == 0 ? 0 : dp(5), 0, visible % 2 == 0 ? dp(5) : 0, dp(10));
       gridRow.addView(card, size);
@@ -647,29 +660,55 @@ public final class FinanceFeature extends FinanceUi implements Feature {
     if (visible == 0) surface.addView(text("暂无账户", 13, MUTED));
   }
 
-  private void showAccount(JSONObject source, JSONObject balance) {
-    if (balance == null) return;
-    LinearLayout form = column();
-    form.setPadding(dp(22), dp(12), dp(22), dp(12));
-    row(form, "净值 · 人民币", Money.format(FinanceModel.net(balance)));
-    row(form, "资产", Money.format(balance.optLong("assets")));
-    if (balance.optLong("liabilities") != 0)
-      row(form, "负债", Money.format(balance.optLong("liabilities")));
-    breakdown(form, balance);
-    if (balance.optJSONArray("items") == null)
-      for (java.util.Map.Entry<String, Long> entry :
-          FinanceModel.nativeBalances(balance).entrySet())
-        if (!entry.getKey().equals("CNY"))
-          row(form, "原币净值", Money.original(entry.getValue(), entry.getKey()));
-    ScrollView scroll = new ScrollView(activity);
-    scroll.addView(form);
-    AlertDialog detail =
-        new AlertDialog.Builder(activity)
-            .setTitle(source.optString("name"))
-            .setView(scroll)
-            .setPositiveButton("关闭", null)
-            .create();
-    showDialog(detail);
+  private void renderAccount(LinearLayout surface) {
+    JSONObject record = checkedOut == null ? data.optJSONObject("latest_detailed") : checkedOut;
+    JSONObject source = accountSource;
+    if (checkedOut == null) {
+      JSONObject configured =
+          FinanceModel.find(data.optJSONArray("sources"), "id", source.optString("id"));
+      if (configured != null) source = configured;
+    }
+    JSONObject balance = FinanceDiff.account(record, source.optString("id"));
+    new FinanceAccountDetail(this, source, balance, balance == null ? "" : record.optString("date"))
+        .render(surface, icons.icon(source));
+  }
+
+  JSONArray accountRecords() {
+    List<JSONObject> records = new ArrayList<>();
+    JSONArray history = data.optJSONArray("snapshots");
+    for (int i = 0; history != null && i < history.length(); i++) {
+      JSONObject record = history.optJSONObject(i);
+      if (record.optString("mode").equals("sources")) records.add(record);
+    }
+    for (JSONObject record : new JSONObject[] {checkedOut, data.optJSONObject("latest_detailed")}) {
+      if (record != null
+          && record.optJSONArray("rows") != null
+          && records.stream()
+              .noneMatch(value -> value.optString("id").equals(record.optString("id"))))
+        records.add(record);
+    }
+    records.sort((a, b) -> b.optString("date").compareTo(a.optString("date")));
+    return new JSONArray(records);
+  }
+
+  void compareAccount(JSONObject source, JSONObject part) {
+    page = "compare";
+    failure = "";
+    comparison = new FinanceCompare(this, accountRecords(), source, part, checkedOut);
+    host.redraw();
+  }
+
+  boolean hasOlderRecords() {
+    return data != null && data.optBoolean("has_more");
+  }
+
+  void loadOlderRecords(Runnable success) {
+    JSONArray records = data.optJSONArray("snapshots");
+    if (records == null || records.length() == 0) return;
+    load(
+        "/finance/snapshots?before="
+            + records.optJSONObject(records.length() - 1).optString("date"),
+        success);
   }
 
   private void reminderRow(LinearLayout surface) {
@@ -825,104 +864,18 @@ public final class FinanceFeature extends FinanceUi implements Feature {
       row.setFocusable(true);
       divider(surface);
     }
-    if (data.optBoolean("has_more"))
-      surface.addView(
-          button(
-              "更早记录",
-              () -> {
-                JSONArray values = data.optJSONArray("snapshots");
-                load(
-                    "/finance/snapshots?before="
-                        + values.optJSONObject(values.length() - 1).optString("date"),
-                    null);
-              },
-              false));
+    if (hasOlderRecords()) surface.addView(button("更早记录", () -> loadOlderRecords(null), false));
   }
 
   private void renderDetail(LinearLayout surface) {
-    LinearLayout heading = line(surface);
-    heading.addView(
-        text(selected.optString("date"), 12, MUTED), new LinearLayout.LayoutParams(0, -2, 1));
-    heading.addView(button("在首页查看", () -> checkout(selected.optString("id")), false));
-    space(surface, 12);
-    surface.addView(text("净资产（人民币）", 12, MUTED));
-    surface.addView(text(Money.format(FinanceModel.net(selected)), 28, INK));
-    space(surface, 18);
-    totals(surface, selected);
-    if (!selected.optString("note").isEmpty()) {
-      space(surface, 16);
-      surface.addView(text(selected.optString("note"), 13, MUTED));
-    }
-    JSONArray rows = selected.optJSONArray("rows");
-    if (rows != null)
-      for (int i = 0; i < rows.length(); i++) {
-        JSONObject row = rows.optJSONObject(i);
-        section(surface, row.optString("name"), null, null);
-        row(surface, "资产", Money.format(row.optLong("assets")));
-        if (row.optLong("liabilities") != 0)
-          row(surface, "负债", Money.format(row.optLong("liabilities")));
-        if (!row.optString("currency", "CNY").equals("CNY")) {
-          if (row.optJSONArray("items") == null)
-            row(
-                surface,
-                "原币资产",
-                Money.original(row.optLong("native_assets"), row.optString("currency")));
-          row(
-              surface,
-              "原币负债",
-              Money.original(row.optLong("native_liabilities"), row.optString("currency")));
-          surface.addView(
-              text(
-                  "1 "
-                      + row.optString("currency")
-                      + " = "
-                      + row.optString("rate")
-                      + " CNY"
-                      + quoteOrigin(row),
-                  11,
-                  MUTED));
-        }
-        breakdown(surface, row);
-        if (!row.isNull("checkedOn"))
-          surface.addView(text("核对于 " + row.optString("checkedOn"), 10, MUTED));
-        divider(surface);
-      }
-    if (checkedOut == null && host.account().can("finance.write")) {
-      space(surface, 20);
-      surface.addView(button("删除记录", this::deleteRecord, false));
-    }
-  }
-
-  private void breakdown(LinearLayout parent, JSONObject row) {
-    JSONArray items = row.optJSONArray("items");
-    if (items != null)
-      for (int i = 0; i < items.length(); i++) {
-        JSONObject item = items.optJSONObject(i);
-        row(
-            parent,
-            item.optString("name"),
-            Money.original(
-                item.optLong("native_assets", item.optLong("assets")),
-                item.optString("currency", "CNY")));
-        if (!item.optString("currency", "CNY").equals("CNY"))
-          parent.addView(
-              text(
-                  "1 "
-                      + item.optString("currency")
-                      + " = "
-                      + item.optString("rate")
-                      + " CNY · 折合 "
-                      + Money.format(item.optLong("cny_assets"))
-                      + quoteOrigin(item),
-                  11,
-                  MUTED));
-      }
-  }
-
-  private String quoteOrigin(JSONObject value) {
-    return value.optString("rate_source").equals("Frankfurter")
-        ? " · Frankfurter · " + value.optString("rate_date")
-        : " · 手动";
+    JSONObject record = selected;
+    new FinanceRecordDetail(
+            host,
+            icons,
+            record,
+            () -> checkout(record.optString("id")),
+            checkedOut == null && host.account().can("finance.write") ? this::deleteRecord : null)
+        .render(surface);
   }
 
   private void backfill() {

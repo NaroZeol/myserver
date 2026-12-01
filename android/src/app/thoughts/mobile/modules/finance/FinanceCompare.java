@@ -2,6 +2,7 @@ package app.thoughts.mobile.modules.finance;
 
 import android.app.AlertDialog;
 import android.graphics.Typeface;
+import android.util.TypedValue;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -10,21 +11,48 @@ import org.json.*;
 /** Two dates, one compact summary, account details revealed on request. */
 final class FinanceCompare extends FinanceUi {
   private final FinanceFeature feature;
-  private final JSONArray records;
+  private JSONArray records;
   private final FinanceSources icons;
+  private final JSONObject source, part, anchor;
   private final Set<String> expanded = new HashSet<>();
   private JSONObject before, after;
-  private String first, second, failure = "";
+  private String first = "", second = "", failure = "";
   private boolean loading, showUnchanged;
   private int generation;
 
   FinanceCompare(FinanceFeature feature, JSONArray records) {
+    this(feature, records, null, null, null);
+  }
+
+  FinanceCompare(
+      FinanceFeature feature,
+      JSONArray records,
+      JSONObject source,
+      JSONObject part,
+      JSONObject anchor) {
     super(feature.host());
     this.feature = feature;
-    this.records = records;
+    this.source = source;
+    this.part = part;
+    this.anchor = anchor;
     icons = new FinanceSources(activity);
-    second = records.optJSONObject(0).optString("id");
-    first = records.optJSONObject(1).optString("id");
+    setRecords(records);
+  }
+
+  String title() {
+    return source == null ? "历史对比" : part == null ? "账户对比" : "细分项对比";
+  }
+
+  private void setRecords(JSONArray values) {
+    records = values;
+    if (values.length() < 2 || !first.isEmpty()) return;
+    int later = 0;
+    if (anchor != null) {
+      while (later < values.length() - 2
+          && !values.optJSONObject(later).optString("id").equals(anchor.optString("id"))) later++;
+    }
+    second = values.optJSONObject(later).optString("id");
+    first = values.optJSONObject(later + 1).optString("id");
     fetch();
   }
 
@@ -34,6 +62,7 @@ final class FinanceCompare extends FinanceUi {
   }
 
   private void fetch() {
+    if (first.isEmpty()) return;
     int token = ++generation;
     loading = true;
     before = after = null;
@@ -58,6 +87,17 @@ final class FinanceCompare extends FinanceUi {
   }
 
   void render(LinearLayout surface) {
+    if (source != null) {
+      String scope = source.optString("name");
+      if (part != null) scope += " / " + part.optString("name");
+      surface.addView(text(scope, 14, INK));
+      space(surface, 12);
+    }
+    if (first.isEmpty()) {
+      surface.addView(text("至少需要两条按账户记录才能对比", 13, MUTED));
+      if (feature.hasOlderRecords()) surface.addView(button("更早记录", this::loadEarlier, false));
+      return;
+    }
     LinearLayout dates = new LinearLayout(activity);
     dates.setGravity(Gravity.CENTER_VERTICAL);
     dateChoice(dates, "从", first, true);
@@ -84,6 +124,10 @@ final class FinanceCompare extends FinanceUi {
       return;
     }
     if (before == null || after == null) return;
+    if (source != null) {
+      scoped(surface);
+      return;
+    }
     surface.addView(text("净资产变化 · 人民币", 12, MUTED));
     space(surface, 10);
     TextView net =
@@ -175,7 +219,7 @@ final class FinanceCompare extends FinanceUi {
       labels[i] = options.get(i).optString("date");
       if (options.get(i).optString("id").equals(earlier ? first : second)) selected = i;
     }
-    AlertDialog picker =
+    AlertDialog.Builder builder =
         new AlertDialog.Builder(activity)
             .setTitle(earlier ? "起始记录" : "结束记录")
             .setSingleChoiceItems(
@@ -197,10 +241,102 @@ final class FinanceCompare extends FinanceUi {
                   fetch();
                   host.redraw();
                 })
-            .setNegativeButton("取消", null)
-            .create();
+            .setNegativeButton("取消", null);
+    if (source != null && feature.hasOlderRecords())
+      builder.setNeutralButton("更早记录", (dialog, which) -> loadEarlier());
+    AlertDialog picker = builder.create();
     picker.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     picker.show();
+  }
+
+  private void loadEarlier() {
+    feature.loadOlderRecords(
+        () -> {
+          if (feature.comparing(this)) setRecords(feature.accountRecords());
+        });
+  }
+
+  private void scoped(LinearLayout surface) {
+    if (before.optJSONArray("rows") == null || after.optJSONArray("rows") == null) {
+      surface.addView(text("仅记总额的记录没有账户明细", 13, MUTED));
+      return;
+    }
+    String id = source.optString("id");
+    JSONObject old = FinanceDiff.account(before, id), current = FinanceDiff.account(after, id);
+    if (part != null) {
+      old = FinanceDiff.item(old, part.optString("id"));
+      current = FinanceDiff.item(current, part.optString("id"));
+    }
+
+    LinearLayout summary = panel(surface, 18, SURFACE);
+    summary.addView(text(part == null ? "净值变化 · 人民币" : "金额变化 · 人民币", 12, MUTED));
+    space(summary, 8);
+    TextView delta =
+        text(
+            old == null || current == null
+                ? "—"
+                : FinanceDiff.signed(FinanceDiff.net(current) - FinanceDiff.net(old)),
+            32,
+            INK);
+    delta.setTypeface(Typeface.create("sans-serif-medium", 0));
+    delta.setMaxLines(1);
+    delta.setAutoSizeTextTypeUniformWithConfiguration(16, 32, 1, TypedValue.COMPLEX_UNIT_SP);
+    summary.addView(delta);
+    space(summary, 14);
+    amounts(summary, cny(old, null), cny(current, null));
+
+    if (part == null
+        && (FinanceDiff.amount(old, "liabilities") != 0
+            || FinanceDiff.amount(current, "liabilities") != 0)) {
+      for (String key : new String[] {"assets", "liabilities"}) {
+        space(surface, 16);
+        surface.addView(text(key.equals("assets") ? "资产 · 人民币" : "负债 · 人民币", 12, MUTED));
+        space(surface, 6);
+        amounts(surface, cny(old, key), cny(current, key));
+      }
+    }
+    Map<String, Long> oldNative = FinanceModel.nativeBalances(old);
+    Map<String, Long> newNative = FinanceModel.nativeBalances(current);
+    Set<String> currencies = new LinkedHashSet<>(newNative.keySet());
+    currencies.addAll(oldNative.keySet());
+    for (String currency : currencies) {
+      if (currency.equals("CNY")) continue;
+      Long x = oldNative.get(currency), y = newNative.get(currency);
+      space(surface, 12);
+      LinearLayout original = panel(surface, 14, SOFT);
+      LinearLayout heading = new LinearLayout(activity);
+      heading.addView(text(currency + " · 原币", 12, MUTED), new LinearLayout.LayoutParams(0, -2, 1));
+      if (x != null && y != null)
+        heading.addView(text((y > x ? "+" : "") + Money.original(y - x, currency), 12, INK));
+      original.addView(heading);
+      space(original, 8);
+      amounts(
+          original,
+          x == null ? "—" : Money.original(x, currency),
+          y == null ? "—" : Money.original(y, currency));
+    }
+  }
+
+  private String cny(JSONObject value, String field) {
+    if (value == null) return "未记录";
+    return Money.format(field == null ? FinanceDiff.net(value) : value.optLong(field));
+  }
+
+  private void amounts(LinearLayout parent, String old, String current) {
+    LinearLayout row = new LinearLayout(activity);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    for (String amount : new String[] {old, current}) {
+      if (row.getChildCount() > 0) {
+        TextView arrow = text("→", 13, MUTED);
+        arrow.setPadding(dp(8), 0, dp(8), 0);
+        row.addView(arrow);
+      }
+      TextView value = text(amount, 14, INK);
+      value.setSingleLine(true);
+      value.setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_SP);
+      row.addView(value, new LinearLayout.LayoutParams(0, -2, 1));
+    }
+    parent.addView(row);
   }
 
   private void account(LinearLayout parent, FinanceDiff.Entry account) {
