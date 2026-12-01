@@ -26,7 +26,7 @@ final class FinanceAccountDetail extends FinanceUi {
     this.date = date;
   }
 
-  void render(LinearLayout surface, View icon) {
+  void render(LinearLayout surface, View icon, Runnable edit) {
     LinearLayout hero = panel(surface, 18, SURFACE);
     LinearLayout heading = new LinearLayout(activity);
     heading.setGravity(Gravity.CENTER_VERTICAL);
@@ -41,7 +41,13 @@ final class FinanceAccountDetail extends FinanceUi {
     net.setTypeface(Typeface.create("sans-serif-medium", 0));
     net.setMaxLines(1);
     net.setAutoSizeTextTypeUniformWithConfiguration(16, 32, 1, TypedValue.COMPLEX_UNIT_SP);
-    hero.addView(net);
+    LinearLayout balanceLine = new LinearLayout(activity);
+    balanceLine.setGravity(Gravity.CENTER_VERTICAL);
+    int available = activity.getResources().getDisplayMetrics().widthPixels;
+    net.setMaxWidth(Math.min(dp(540), available - dp(edit == null ? 84 : 132)));
+    balanceLine.addView(net);
+    if (edit != null) balanceLine.addView(iconButton("capture", "更新余额", edit));
+    hero.addView(balanceLine);
     for (Map.Entry<String, Long> value : FinanceModel.nativeBalances(balance).entrySet()) {
       if (value.getKey().equals("CNY")) continue;
       space(hero, 5);
@@ -53,7 +59,7 @@ final class FinanceAccountDetail extends FinanceUi {
       row(hero, "负债", Money.format(balance.optLong("liabilities")));
     }
     space(surface, 10);
-    Button compare = button("对比余额", () -> feature.compareAccount(source, null), false);
+    Button compare = button("余额趋势", () -> feature.showAccountTrend(source, null), false);
     compare.setTextColor(BLUE);
     touchSurface(compare, false);
     surface.addView(compare);
@@ -105,7 +111,7 @@ final class FinanceAccountDetail extends FinanceUi {
     TextView arrow = text("›", 19, MUTED);
     arrow.setPadding(dp(10), 0, 0, 0);
     row.addView(arrow);
-    row.setOnClickListener(v -> feature.compareAccount(source, item));
+    row.setOnClickListener(v -> feature.showAccountTrend(source, item));
     row.setFocusable(true);
     surface.addView(row);
   }

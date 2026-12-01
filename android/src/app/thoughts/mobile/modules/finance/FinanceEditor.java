@@ -31,7 +31,7 @@ final class FinanceEditor extends FinanceUi {
   private final FinanceSources sourceIcons;
   private final List<SourceFields> blocks = new ArrayList<>();
   private final LinearLayout sourceFields, accountFields, totalFields, preview;
-  private final EditText date, assets, liabilities, note;
+  private final EditText date, assets, liabilities;
   private final TextView error, dateNote;
   private final Button totalMode, sourceMode;
   private AlertDialog dialog;
@@ -149,16 +149,6 @@ final class FinanceEditor extends FinanceUi {
       space(form, 14);
       form.addView(preview);
     } else preview = null;
-    note = input("添加备注", false);
-    note.setSingleLine(true);
-    note.setContentDescription("财务备注");
-    note.setFilters(new InputFilter[] {new InputFilter.LengthFilter(200)});
-    note.setText(
-        base != null && date.getText().toString().equals(base.optString("date"))
-            ? base.optString("note")
-            : "");
-    space(form, 14);
-    field(form, "备注（可选）", note);
     dateNote = text("", 12, MUTED);
     space(form, 10);
     if (selectedSource == null) form.addView(dateNote);
@@ -368,13 +358,15 @@ final class FinanceEditor extends FinanceUi {
   private JSONObject record(boolean validateNames) throws Exception {
     String day = LocalDate.parse(date.getText().toString()).toString();
     if (day.compareTo(FinanceModel.today()) > 0) throw new IllegalArgumentException("记录日期不能晚于今天");
+    JSONObject previous = editing == null
+        ? FinanceModel.find(state.optJSONArray("snapshots"), "date", day) : editing;
     JSONObject value =
         new JSONObject()
             .put("date", day)
             .put("mode", bySource ? "sources" : "total")
             .put("fx_version", 1)
             .put("revision", state.getLong("revision"))
-            .put("note", note.getText().toString().trim());
+            .put("note", previous == null ? "" : previous.optString("note"));
     if (bySource) {
       JSONArray rows = new JSONArray();
       long sum = 0, owed = 0;
@@ -485,7 +477,6 @@ final class FinanceEditor extends FinanceUi {
   }
 
   private final class FxFields {
-    final LinearLayout view = column();
     final Button currency;
     final EditText rateInput;
     final TextView info = text("", 10, MUTED);
@@ -503,19 +494,17 @@ final class FinanceEditor extends FinanceUi {
       currency.setTextSize(13);
       currency.setContentDescription("币种");
       currency.setPadding(dp(8), 0, dp(8), 0);
-      view.addView(currency, new LinearLayout.LayoutParams(-1, dp(52)));
       rateInput = input("1 原币折合人民币", false);
       rateInput.setSingleLine(true);
       rateInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
       rateInput.setContentDescription("汇率：1 原币折合人民币");
       rateInput.setText(initial.optString("rate", defaultRate));
       info.setText(pending ? "获取汇率…" : source.equals("Frankfurter") ? "自动 · " + quotedOn : "手动汇率");
-      info.setGravity(Gravity.CENTER);
-      info.setMinHeight(dp(36));
+      info.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+      info.setMinHeight(dp(44));
       info.setContentDescription("汇率设置");
       info.setOnClickListener(v -> rateDialog());
       info.setFocusable(true);
-      view.addView(info);
       visibility();
       rateInput.addTextChangedListener(
           watcher(
@@ -544,31 +533,28 @@ final class FinanceEditor extends FinanceUi {
         "USDT",
         "USDC"
       };
-      AlertDialog picker =
-          new AlertDialog.Builder(activity)
-              .setTitle("币种")
-              .setSingleChoiceItems(
-                  labels,
-                  java.util.Arrays.asList(Money.CURRENCIES).indexOf(code),
-                  (dialog, index) -> {
-                    String selected = Money.CURRENCIES[index];
-                    if (!selected.equals(code)) {
-                      code = selected;
-                      source = "manual";
-                      quotedOn = "";
-                      automatic = pending = !code.equals("CNY");
-                      setRate(code.equals("CNY") ? "1" : "");
-                      visibility();
-                      info.setText(pending ? "获取汇率…" : "");
-                      requestRates();
-                      changed.run();
-                    }
-                    dialog.dismiss();
-                  })
-              .setNegativeButton("取消", null)
-              .create();
-      picker.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      ListPopupWindow picker = new ListPopupWindow(activity);
+      picker.setAnchorView(currency);
+      picker.setDropDownGravity(Gravity.END);
+      picker.setWidth(dp(182));
+      picker.setModal(true);
+      picker.setAdapter(new ArrayAdapter<>(activity, android.R.layout.simple_list_item_1, labels));
+      picker.setOnItemClickListener((parent, view, index, id) -> {
+        picker.dismiss();
+        String selected = Money.CURRENCIES[index];
+        if (selected.equals(code)) return;
+        code = selected;
+        source = "manual";
+        quotedOn = "";
+        automatic = pending = !code.equals("CNY");
+        setRate(code.equals("CNY") ? "1" : "");
+        visibility();
+        info.setText(pending ? "获取汇率…" : "");
+        requestRates();
+        changed.run();
+      });
       picker.show();
+      picker.setSelection(java.util.Arrays.asList(Money.CURRENCIES).indexOf(code));
     }
 
     void rateDialog() {
@@ -812,18 +798,12 @@ final class FinanceEditor extends FinanceUi {
               .setItems(
                   selectedSource == null
                       ? new String[] {"添加资产项", "管理资产项", "添加负债", "余额未变"}
-                      : new String[] {"添加资产项", "管理资产项", "添加负债"},
+                      : new String[] {"添加资产项", "管理资产项"},
                   (dialog, which) -> {
                     if (which == 0) add();
                     else if (which == 1) manageItems.performClick();
-                    else if (which == 2) {
-                      debtOpen = true;
-                      activate();
-                      renderDebt();
-                      configureInputs();
-                      requestRates();
-                      debt.requestFocus();
-                    } else checked.setChecked(true);
+                    else if (which == 2) openDebt();
+                    else checked.setChecked(true);
                   })
               .create();
       menu.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -869,24 +849,59 @@ final class FinanceEditor extends FinanceUi {
 
     void amountRow(LinearLayout parent, EditText value, FxFields exchange) {
       LinearLayout line = new LinearLayout(activity);
-      line.setGravity(Gravity.TOP);
+      line.setGravity(Gravity.CENTER_VERTICAL);
+      line.setBackground(flatBackground(PAPER, 10));
       detach(value);
       line.addView(value, new LinearLayout.LayoutParams(0, -2, 1));
-      detach(exchange.view);
-      LinearLayout.LayoutParams currencySize = new LinearLayout.LayoutParams(dp(102), -2);
-      currencySize.setMargins(dp(7), 0, 0, 0);
-      line.addView(exchange.view, currencySize);
+      detach(exchange.currency);
+      line.addView(exchange.currency, new LinearLayout.LayoutParams(dp(82), dp(48)));
       parent.addView(line);
+      detach(exchange.info);
+      exchange.info.setPadding(0, 0, dp(8), 0);
+      parent.addView(exchange.info);
+    }
+
+    void openDebt() {
+      debtOpen = true;
+      activate();
+      renderDebt();
+      configureInputs();
+      requestRates();
+      debt.requestFocus();
+      if (selectedSource != null)
+        ((android.view.inputmethod.InputMethodManager)
+            activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE))
+            .showSoftInput(debt, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
     }
 
     void renderDebt() {
       debtArea.removeAllViews();
       if (!debtOpen) {
+        debtLabel = null;
+        if (selectedSource != null) {
+          Button add = button("＋ 添加负债", this::openDebt, false);
+          add.setTextColor(BLUE);
+          debtArea.addView(add, new LinearLayout.LayoutParams(-2, dp(44)));
+        }
         return;
       }
+      LinearLayout labelLine = new LinearLayout(activity);
+      labelLine.setGravity(Gravity.CENTER_VERTICAL);
       debtLabel = text("负债 · " + fx.code, 12, MUTED);
+      labelLine.addView(debtLabel, new LinearLayout.LayoutParams(0, -2, 1));
+      if (selectedSource != null) {
+        Button remove = button("移除负债", () -> {
+          debtOpen = false;
+          if (!parts.isEmpty()) fx.resetCny();
+          debt.setText("0.00");
+          renderDebt();
+          configureInputs();
+        }, false);
+        remove.setTextSize(11);
+        labelLine.addView(remove);
+      }
       space(debtArea, 8);
-      debtArea.addView(debtLabel);
+      debtArea.addView(labelLine);
       space(debtArea, 7);
       if (!parts.isEmpty()) amountRow(debtArea, debt, fx);
       else {

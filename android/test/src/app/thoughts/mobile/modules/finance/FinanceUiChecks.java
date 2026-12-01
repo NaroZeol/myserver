@@ -242,6 +242,27 @@ public final class FinanceUiChecks {
         check(wait.await(10, TimeUnit.SECONDS), "Unreleased financial response");
       }
       synchronized (this) {
+        if (method.equals("GET") && path.startsWith("/finance/trends/")) {
+          android.net.Uri uri = android.net.Uri.parse(path);
+          String source = uri.getLastPathSegment(), item = uri.getQueryParameter("item");
+          String through = uri.getQueryParameter("through");
+          JSONArray values = new JSONArray();
+          for (JSONObject record : records) {
+            String date = record.optString("date");
+            if (date.compareTo(through) > 0) continue;
+            JSONObject value = FinanceDiff.account(record, source);
+            if (item != null) value = FinanceDiff.item(value, item);
+            JSONObject point = new JSONObject().put("date", date).put("id", record.optString("id"));
+            point.put("amount", value == null ? JSONObject.NULL : FinanceDiff.net(value));
+            if (value != null) {
+              JSONObject balances = new JSONObject(FinanceModel.nativeBalances(value));
+              balances.remove("CNY");
+              point.put("native", balances);
+            }
+            values.put(point);
+          }
+          return new JSONObject().put("points", values).put("has_more", false);
+        }
         if (method.equals("GET") && path.startsWith("/finance/snapshots?before=")) {
           String before = path.substring(path.indexOf('=') + 1);
           JSONArray result = new JSONArray();
@@ -922,17 +943,34 @@ public final class FinanceUiChecks {
     node(test, "后来添加", 0);
     node(test, "USD 100.00", 0);
     node(test, "HKD 1,000.00", 0);
-    check(nodes(test, "对比余额").isEmpty(), "The overview exposed per-account actions");
+    check(nodes(test, "余额趋势").isEmpty(), "The overview exposed per-account actions");
     screenshot(test, main, "finance-overview-grid.png");
+    click(test, "选点对比");
+    scrubOverview(test, main);
+    node(test, "+¥ 990.00", 0);
+    click(test, "下一条记录");
+    click(test, "下一条记录");
+    node(test, "+¥ 520.00", 0);
+    screenshot(test, main, "finance-overview-trend.png");
+    click(test, "结束对比");
+    click(test, "记录详情");
+    node(test, "记录详情", 0);
+    click(test, "返回");
+    node(test, "净资产趋势", 0);
     click(test, "支付宝");
     node(test, "余额宝", 0);
     if (android.os.Build.VERSION.SDK_INT >= 29) {
       opensFullScreen(test, main.getWindow().getDecorView(), "支付宝");
+      check(nodes(test, "财务备注").isEmpty(), "Account editor still exposed a memo field");
+      click(test, "＋ 添加负债");
+      node(test, "支付宝负债（元）", 0);
+      click(test, "移除负债");
       click(test, "取消");
     }
     click(test, "余额宝");
-    node(test, "细分项对比", 0);
-    node(test, "金额变化 · 人民币", 0);
+    node(test, "细分项趋势", 0);
+    click(test, "选点对比");
+    click(test, "上一条记录");
     node(test, "¥ 0.00", 0);
     click(test, "返回");
     click(test, "返回");
@@ -984,11 +1022,12 @@ public final class FinanceUiChecks {
     click(test, "支付宝");
     node(test, "余额宝", 0);
     check(nodes(test, "更新余额").isEmpty(), "Historical account is editable");
-    click(test, "对比余额");
-    node(test, "账户对比", 0);
-    node(test, "净值变化 · 人民币", 0);
-    node(test, day + " ▾", 0);
-    node(test, memory.record("focused-earliest").getString("date") + " ▾", 0);
+    click(test, "余额趋势");
+    node(test, "账户趋势", 0);
+    node(test, day, 0);
+    check(!node(test, "下一条记录", 0).isEnabled(), "Checkout trend extended after the anchor");
+    click(test, "上一条记录");
+    node(test, memory.record("focused-earliest").getString("date"), 0);
     click(test, "返回");
     node(test, "余额宝", 0);
     click(test, "返回");
@@ -1002,8 +1041,6 @@ public final class FinanceUiChecks {
         "Checkout wrote current balances or failed to restore current membership");
     click(test, "账户管理");
     click(test, "添加账户");
-    node(test, "搜索账户", 0).performAction(AccessibilityNodeInfo.ACTION_CLICK);
-    test.waitForIdleSync();
     input(test, "搜索账户", 0, "HSBC");
     await(
         () ->
@@ -1042,38 +1079,34 @@ public final class FinanceUiChecks {
     node(test, "美元余额", 0);
     node(test, "港元余额", 0);
     screenshot(test, main, "finance-account-detail.png");
-    click(test, "对比余额");
-    node(test, "账户对比", 0);
-    node(test, "净值变化 · 人民币", 0);
+    click(test, "余额趋势");
+    node(test, "账户趋势", 0);
+    node(test, "USD 100.00 · HKD 1,000.00", 0);
+    click(test, "选点对比");
+    click(test, "上一条记录");
     node(test, "+¥ 920.00", 0);
-    node(test, "USD · 原币", 0);
-    node(test, "HKD · 原币", 0);
-    check(
-        nodes(test, "净资产变化 · 人民币").isEmpty() && nodes(test, "支付宝").isEmpty(),
-        "Scoped comparison included unrelated portfolio values");
-    screenshot(test, main, "finance-account-compare.png");
+    check(nodes(test, "支付宝").isEmpty(), "Account trend exposed unrelated balances");
+    screenshot(test, main, "finance-account-trend.png");
     click(test, "返回");
     click(test, "美元余额");
-    node(test, "细分项对比", 0);
-    node(test, "金额变化 · 人民币", 0);
+    node(test, "细分项趋势", 0);
+    click(test, "选点对比");
+    click(test, "上一条记录");
     node(test, "+¥ 20.00", 0);
-    node(test, "¥ 700.00", 0);
-    node(test, "¥ 720.00", 0);
     node(test, "USD 0.00", 0);
-    click(test, "选择起始记录");
-    check(
-        nodes(test, memory.record("focused-total").getString("date")).isEmpty(),
-        "Aggregate-only records were offered for subitem comparison");
-    click(test, memory.record("focused-earliest").getString("date"));
+    node(test, memory.record("focused-old").getString("date"), 0);
+    click(test, "上一条记录");
     node(test, "+¥ 90.00", 0);
     node(test, "¥ 630.00", 0);
     node(test, "+USD 10.00", 0);
-    screenshot(test, main, "finance-subitem-compare.png");
+    screenshot(test, main, "finance-subitem-trend.png");
+    click(test, "结束对比");
+    click(test, "近3个月");
+    check(node(test, "近3个月", 0).isSelected(), "Trend window did not change");
     click(test, "返回");
     click(test, "港元余额");
-    node(test, "未记录", 0);
     node(test, "¥ 900.00", 0);
-    check(nodes(test, "+¥ 900.00").isEmpty(), "A missing subitem was treated as zero");
+    check(!node(test, "上一条记录", 0).isEnabled(), "An unrecorded subitem was plotted as zero");
     click(test, "返回");
     click(test, "返回");
     check(
@@ -1081,6 +1114,34 @@ public final class FinanceUiChecks {
             && memory.rateRequests == rateRequests
             && latest.equals(memory.record("focused-latest").toString()),
         "Comparing saved balances made a write or fetched live exchange rates");
+  }
+
+  private static void scrubOverview(Instrumentation test, MainActivity main) {
+    test.runOnMainSync(() -> {
+      View chart = findChart(main.getWindow().getDecorView());
+      check(chart != null && chart.getWidth() > 0, "Interactive overview chart is missing");
+      float y = chart.getHeight() / 2f, right = chart.getWidth() * .95f, left = 2;
+      long now = android.os.SystemClock.uptimeMillis();
+      for (int action : new int[] {android.view.MotionEvent.ACTION_DOWN,
+          android.view.MotionEvent.ACTION_MOVE, android.view.MotionEvent.ACTION_UP}) {
+        android.view.MotionEvent event = android.view.MotionEvent.obtain(
+            now, now, action, action == android.view.MotionEvent.ACTION_DOWN ? right : left, y, 0);
+        chart.dispatchTouchEvent(event);
+        event.recycle();
+      }
+    });
+  }
+
+  private static FinanceChart findChart(View root) {
+    if (root instanceof FinanceChart) return (FinanceChart) root;
+    if (root instanceof android.view.ViewGroup) {
+      android.view.ViewGroup group = (android.view.ViewGroup) root;
+      for (int i = 0; i < group.getChildCount(); i++) {
+        FinanceChart chart = findChart(group.getChildAt(i));
+        if (chart != null) return chart;
+      }
+    }
+    return null;
   }
 
   private static void opensFullScreen(Instrumentation test, View root, String label) {
@@ -1108,6 +1169,7 @@ public final class FinanceUiChecks {
   }
 
   private static View findLabel(View root, String label) {
+    if (root.getContentDescription() != null && label.contentEquals(root.getContentDescription())) return root;
     if (root instanceof TextView && label.contentEquals(((TextView) root).getText())) return root;
     if (root instanceof android.view.ViewGroup) {
       android.view.ViewGroup group = (android.view.ViewGroup) root;

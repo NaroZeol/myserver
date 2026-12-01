@@ -33,9 +33,10 @@ public final class FinanceFeature extends FinanceUi implements Feature {
   private JSONObject data, selected, checkedOut, accountSource;
   private ServerProfile renderedProfile;
   private FinanceCompare comparison;
+  private FinanceTrend accountTrend, overviewTrend;
   private String page = "overview", allocation = "assets", failure = "";
   private int generation;
-  private boolean loading, writing, enableNeeded;
+  private boolean loading, writing, enableNeeded, fromTrend;
 
   public FinanceFeature(Feature.Host host) {
     this(host, (profile, path, method, body) -> new ServerApi(profile).request(path, method, body));
@@ -62,7 +63,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
   public String title() {
     checkProfile();
     if (page.equals("account")) return accountSource.optString("name");
-    if (page.equals("compare") && comparison != null) return comparison.title();
+    if (page.equals("trend")) return accountTrend.title();
     return page.equals("overview")
         ? "财务"
         : page.equals("sources")
@@ -80,20 +81,22 @@ public final class FinanceFeature extends FinanceUi implements Feature {
       returnLatest();
       return;
     }
-    if (page.equals("compare")) page = accountSource == null ? "history" : "account";
+    if (page.equals("trend")) page = "account";
+    else if (page.equals("compare")) page = "history";
     else {
-      page = page.equals("detail") ? "history" : "overview";
+      page = page.equals("detail") && !fromTrend ? "history" : "overview";
       accountSource = null;
     }
     comparison = null;
+    accountTrend = null;
+    fromTrend = false;
     selected = null;
     host.redraw();
   }
 
   public String headerAction() {
     if (data == null) return "";
-    if (page.equals("account"))
-      return checkedOut == null && host.account().can("finance.write") ? "更新余额" : "";
+    if (page.equals("account") || page.equals("trend")) return "";
     if (page.equals("overview") && checkedOut != null) return "返回最新";
     if (page.equals("history")) {
       JSONArray records = data.optJSONArray("snapshots");
@@ -110,10 +113,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
   }
 
   public void performHeaderAction() {
-    if (page.equals("account")) {
-      editor(null, accountSource.optString("id"));
-      return;
-    }
+    if (page.equals("account") || page.equals("trend")) return;
     if (page.equals("overview") && checkedOut != null) {
       returnLatest();
       return;
@@ -141,6 +141,10 @@ public final class FinanceFeature extends FinanceUi implements Feature {
   }
 
   public void refresh() {
+    if (page.equals("trend")) {
+      accountTrend.refresh();
+      return;
+    }
     if (page.equals("compare") && comparison != null) {
       comparison.refresh();
       return;
@@ -172,9 +176,10 @@ public final class FinanceFeature extends FinanceUi implements Feature {
     if (renderedProfile == null && current == null) return;
     if (!FinanceReminder.same(renderedProfile, current)) {
       generation++;
-      loading = writing = enableNeeded = false;
+      loading = writing = enableNeeded = fromTrend = false;
       data = selected = checkedOut = accountSource = null;
       comparison = null;
+      accountTrend = overviewTrend = null;
       failure = "";
       page = "overview";
       renderedProfile = current;
@@ -219,6 +224,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
     }
     if (page.equals("compare") && comparison != null) comparison.render(surface);
     else if (page.equals("account")) renderAccount(surface);
+    else if (page.equals("trend")) accountTrend.render(surface);
     else if (page.equals("sources")) renderSources(surface);
     else if (page.equals("history")) renderHistory(surface);
     else if (page.equals("detail") && selected != null) renderDetail(surface);
@@ -460,6 +466,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
 
   private void go(String target) {
     page = target;
+    fromTrend = false;
     host.redraw();
   }
 
@@ -469,6 +476,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
     checkedOut = null;
     selected = null;
     accountSource = null;
+    fromTrend = false;
     page = "overview";
     host.redraw();
   }
@@ -479,6 +487,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
         () -> {
           checkedOut = FinanceModel.copy(selected);
           selected = null;
+          fromTrend = false;
           page = "overview";
         });
   }
@@ -549,7 +558,12 @@ public final class FinanceFeature extends FinanceUi implements Feature {
       }
     } else allocation(surface, rows);
     section(surface, "净资产趋势", "全部记录", () -> go("history"));
-    surface.addView(new FinanceChart(activity, records), new LinearLayout.LayoutParams(-1, -2));
+    if (overviewTrend == null) overviewTrend = new FinanceTrend(this, null, null, null);
+    overviewTrend.overview(
+        surface,
+        records,
+        LocalDate.parse(checkedOut == null ? FinanceModel.today() : checkedOut.optString("date")),
+        hasOlderRecords());
     if (checkedOut == null) reminderRow(surface);
   }
 
@@ -669,46 +683,73 @@ public final class FinanceFeature extends FinanceUi implements Feature {
       if (configured != null) source = configured;
     }
     JSONObject balance = FinanceDiff.account(record, source.optString("id"));
+    String id = source.optString("id");
+    boolean editable = checkedOut == null && host.account().can("finance.write");
     new FinanceAccountDetail(this, source, balance, balance == null ? "" : record.optString("date"))
-        .render(surface, icons.icon(source));
+        .render(surface, icons.icon(source), editable ? () -> editor(null, id) : null);
   }
 
-  JSONArray accountRecords() {
-    List<JSONObject> records = new ArrayList<>();
-    JSONArray history = data.optJSONArray("snapshots");
-    for (int i = 0; history != null && i < history.length(); i++) {
-      JSONObject record = history.optJSONObject(i);
-      if (record.optString("mode").equals("sources")) records.add(record);
-    }
-    for (JSONObject record : new JSONObject[] {checkedOut, data.optJSONObject("latest_detailed")}) {
-      if (record != null
-          && record.optJSONArray("rows") != null
-          && records.stream()
-              .noneMatch(value -> value.optString("id").equals(record.optString("id"))))
-        records.add(record);
-    }
-    records.sort((a, b) -> b.optString("date").compareTo(a.optString("date")));
-    return new JSONArray(records);
-  }
-
-  void compareAccount(JSONObject source, JSONObject part) {
-    page = "compare";
-    failure = "";
-    comparison = new FinanceCompare(this, accountRecords(), source, part, checkedOut);
+  void showAccountTrend(JSONObject source, JSONObject item) {
+    page = "trend";
+    LocalDate date =
+        LocalDate.parse(checkedOut == null ? FinanceModel.today() : checkedOut.optString("date"));
+    accountTrend = new FinanceTrend(this, source, item, date);
+    accountTrend.refresh();
     host.redraw();
+  }
+
+  boolean showingTrend(FinanceTrend trend) {
+    return page.equals("trend") && accountTrend == trend;
+  }
+
+  void openTrendRecord(String id) {
+    load("/finance/snapshots/" + id, () -> fromTrend = true);
+  }
+
+  void readTrend(
+      String source,
+      String item,
+      LocalDate through,
+      String before,
+      java.util.function.Consumer<JSONObject> success,
+      java.util.function.Consumer<String> failed) {
+    ServerProfile profile = host.serverProfile();
+    String path =
+        "/finance/trends/"
+            + source
+            + "?through="
+            + through
+            + (item.isEmpty() ? "" : "&item=" + item)
+            + (before.isEmpty() ? "" : "&before=" + before);
+    WORK.execute(
+        () -> {
+          try {
+            JSONObject value = transport.request(profile, path, "GET", null);
+            runOnUiThread(
+                () -> {
+                  if (FinanceReminder.same(profile, host.serverProfile())) success.accept(value);
+                });
+          } catch (Exception error) {
+            runOnUiThread(
+                () -> {
+                  if (FinanceReminder.same(profile, host.serverProfile()))
+                    failed.accept(errorMessage(error));
+                });
+          }
+        });
   }
 
   boolean hasOlderRecords() {
     return data != null && data.optBoolean("has_more");
   }
 
-  void loadOlderRecords(Runnable success) {
+  void loadOlderRecords() {
     JSONArray records = data.optJSONArray("snapshots");
     if (records == null || records.length() == 0) return;
     load(
         "/finance/snapshots?before="
             + records.optJSONObject(records.length() - 1).optString("date"),
-        success);
+        null);
   }
 
   private void reminderRow(LinearLayout surface) {
@@ -864,7 +905,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
       row.setFocusable(true);
       divider(surface);
     }
-    if (hasOlderRecords()) surface.addView(button("更早记录", () -> loadOlderRecords(null), false));
+    if (hasOlderRecords()) surface.addView(button("更早记录", this::loadOlderRecords, false));
   }
 
   private void renderDetail(LinearLayout surface) {
