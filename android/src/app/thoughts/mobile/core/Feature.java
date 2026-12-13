@@ -1,6 +1,7 @@
 package app.thoughts.mobile.core;
 
 import android.app.Activity;
+import android.view.View;
 import android.widget.LinearLayout;
 import app.thoughts.mobile.core.connection.ServerProfile;
 import java.util.concurrent.ExecutorService;
@@ -12,6 +13,10 @@ public interface Feature {
 
   default String title() {
     return label();
+  }
+
+  default View headerTitleView() {
+    return null;
   }
 
   public void render(LinearLayout surface);

@@ -133,6 +133,26 @@ public final class AuthenticatorUiChecks extends Instrumentation {
                 i == 5 ? 8 : 6,
                 30,
                 0));
+      List<SecretEntry.CheckItem> sampleCodes = SecretEntry.parseChecklist("code-1111\ncode-2222");
+      List<SecretEntry.Field> sampleFields =
+          Arrays.asList(
+              SecretEntry.Field.secret("主密码", "secret-pass".toCharArray()),
+              SecretEntry.Field.checklist("恢复码", sampleCodes));
+      sample.secrets.add(SecretEntry.create("GitHub 恢复", "alice@example.com", sampleFields));
+      for (SecretEntry.CheckItem c : sampleCodes) c.destroy();
+      for (SecretEntry.Field f : sampleFields) f.destroy();
+      sample.cards.add(
+          BankCard.create(
+              "CMB Salary",
+              "cmb",
+              "unionpay",
+              "Salary card",
+              "6225880123456783".toCharArray(),
+              "08/29".toCharArray(),
+              "987".toCharArray(),
+              new char[0],
+              new char[0],
+              Collections.emptyList()));
       Field controllerField = MainActivity.class.getDeclaredField("authenticator");
       controllerField.setAccessible(true);
       AuthenticatorFeature controller = (AuthenticatorFeature) controllerField.get(screen);
@@ -140,14 +160,15 @@ public final class AuthenticatorUiChecks extends Instrumentation {
       vault.setAccessible(true);
       Field until = AuthenticatorFeature.class.getDeclaredField("unlockedUntil");
       until.setAccessible(true);
-      Method render = AuthenticatorFeature.class.getDeclaredMethod("render");
-      render.setAccessible(true);
+      Field secretsAuth = AuthenticatorFeature.class.getDeclaredField("secretsAuthorized");
+      secretsAuth.setAccessible(true);
       runOnMainSync(
           () -> {
             try {
               vault.set(controller, sample);
               until.setLong(controller, SystemClock.elapsedRealtime() + 240000);
-              render.invoke(controller);
+              secretsAuth.setBoolean(controller, true);
+              screen.redraw();
             } catch (Exception e) {
               throw new RuntimeException(e);
             }
@@ -243,9 +264,116 @@ public final class AuthenticatorUiChecks extends Instrumentation {
         shot.recycle();
         runOnMainSync(() -> screen.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE));
       }
+      // Switch to peer secrets tab and verify masked list and detail isolation.
+      runOnMainSync(
+          () -> {
+            View secretsLabel = find(screen.getWindow().getDecorView(), "凭据");
+            check(secretsLabel != null, "secrets tab visible");
+            View secretsTab = secretsLabel;
+            while (secretsTab != null && !secretsTab.isClickable()) {
+              secretsTab =
+                  secretsTab.getParent() instanceof View ? (View) secretsTab.getParent() : null;
+            }
+            check(secretsTab != null, "secrets tab clickable");
+            secretsTab.performClick();
+          });
+      waitForIdleSync();
+      runOnMainSync(
+          () -> {
+            View decor = screen.getWindow().getDecorView();
+            View label = find(decor, "GitHub 恢复");
+            check(label != null, "secret card rendered");
+            check(find(decor, "secret-pass") == null, "secret plaintext hidden on list");
+            check(find(decor, "返回") == null, "peer secrets tab has no back arrow");
+            check(find(decor, "卡包") != null, "peer cards tab visible");
+            View card = label;
+            while (card != null && !card.isClickable()) {
+              card = card.getParent() instanceof View ? (View) card.getParent() : null;
+            }
+            check(card != null, "secret card clickable");
+            card.performClick();
+          });
+      waitForIdleSync();
+      runOnMainSync(
+          () -> {
+            View decor = screen.getWindow().getDecorView();
+            check(find(decor, "返回") != null, "secret detail back button reachable");
+            check(find(decor, "编辑") != null, "secret detail edit action rendered");
+            check(find(decor, "secret-pass") == null, "secret plaintext masked in detail");
+            find(decor, "返回").performClick();
+          });
+      waitForIdleSync();
+      runOnMainSync(
+          () -> {
+            View cardsLabel = find(screen.getWindow().getDecorView(), "卡包");
+            check(cardsLabel != null, "cards tab visible");
+            View cardsTab = cardsLabel;
+            while (cardsTab != null && !cardsTab.isClickable()) {
+              cardsTab = cardsTab.getParent() instanceof View ? (View) cardsTab.getParent() : null;
+            }
+            check(cardsTab != null, "cards tab clickable");
+            cardsTab.performClick();
+          });
+      waitForIdleSync();
+      runOnMainSync(
+          () -> {
+            View decor = screen.getWindow().getDecorView();
+            check(find(decor, "CMB Salary") != null, "wallet card rendered in cards tab");
+            View validThru = find(decor, "VALID THRU");
+            View expiryView = find(decor, "08/29");
+            View cvvLabel = find(decor, "CVV");
+            View maskedCvv = find(decor, "•••");
+            check(
+                validThru != null && validThru.getWidth() > 10,
+                "card expiry label visible on card face");
+            check(
+                expiryView != null && expiryView.getWidth() > 10,
+                "card expiry value visible on card face");
+            check(
+                cvvLabel != null && cvvLabel.getWidth() > 10,
+                "card cvv label visible on card face");
+            check(
+                maskedCvv != null && maskedCvv.getWidth() > 10,
+                "masked cvv dots visible on card face");
+            check(find(decor, "987") == null, "card cvv masked in cards tab");
+            View showBtn = find(decor, "显示 CMB Salary");
+            while (showBtn != null && !showBtn.isClickable()) {
+              showBtn = showBtn.getParent() instanceof View ? (View) showBtn.getParent() : null;
+            }
+            check(showBtn != null, "explicit card reveal button visible");
+            showBtn.performClick();
+          });
+      waitForIdleSync();
+      runOnMainSync(
+          () -> {
+            View decor = screen.getWindow().getDecorView();
+            check(find(decor, "6225 8801 2345 6783") != null, "full pan shown when revealed");
+            check(find(decor, "987") != null, "card cvv shown when revealed");
+            View panView = find(decor, "6225 8801 2345 6783");
+            check(panView != null && panView.isClickable(), "wallet pan clickable");
+            panView.performClick();
+          });
+      waitForIdleSync();
+      runOnMainSync(
+          () -> {
+            View decor = screen.getWindow().getDecorView();
+            check(find(decor, "已复制 卡号") != null, "floating copy notice visible");
+            View hideBtn = find(decor, "隐藏 CMB Salary");
+            while (hideBtn != null && !hideBtn.isClickable()) {
+              hideBtn = hideBtn.getParent() instanceof View ? (View) hideBtn.getParent() : null;
+            }
+            check(hideBtn != null, "explicit card hide button visible");
+            hideBtn.performClick();
+            check(find(decor, "987") == null, "card cvv re-masked when hidden");
+          });
       // Lifecycle lock must erase all secret bytes and remove account views.
       runOnMainSync(() -> callActivityOnPause(screen));
-      check(sample.accounts.isEmpty() && sample.key == null, "vault wiped on pause");
+      check(
+          sample.accounts.isEmpty()
+              && sample.secrets.isEmpty()
+              && sample.cards.isEmpty()
+              && sample.key == null,
+          "vault wiped on pause");
       runOnMainSync(
           () ->
               check(

@@ -341,13 +341,18 @@ public final class MainActivity extends Activity implements ThoughtsHost {
     if (active.hasBack()) header.addView(
       ui.iconButton("back", "返回", () -> active.back())
     );
-    TextView brand = ui.text(active.title(), 22, Ui.INK);
-    brand.setGravity(Gravity.CENTER_VERTICAL);
-    brand.setSingleLine(true);
-    brand.setEllipsize(android.text.TextUtils.TruncateAt.END);
-    brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-    brand.setMinimumHeight(ui.dp(48));
-    header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+    View customTitle = active.headerTitleView();
+    if (customTitle != null) {
+      header.addView(customTitle, new LinearLayout.LayoutParams(0, -2, 1));
+    } else {
+      TextView brand = ui.text(active.title(), 22, Ui.INK);
+      brand.setGravity(Gravity.CENTER_VERTICAL);
+      brand.setSingleLine(true);
+      brand.setEllipsize(android.text.TextUtils.TruncateAt.END);
+      brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+      brand.setMinimumHeight(ui.dp(48));
+      header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+    }
     if (!active.headerAction().isEmpty()) {
       if (!active.headerIcon().isEmpty()) header.addView(
         ui.iconButton(active.headerIcon(), active.headerAction(), () ->
@@ -384,8 +389,12 @@ public final class MainActivity extends Activity implements ThoughtsHost {
     scroll.setClipToPadding(false);
     scroll.setVerticalScrollBarEnabled(false);
     LinearLayout surface = ui.column();
+    surface.setClipChildren(false);
+    surface.setClipToPadding(false);
     surface.setPadding(0, ui.dp(16), 0, ui.dp(24));
     FrameLayout frame = new FrameLayout(this);
+    frame.setClipChildren(false);
+    frame.setClipToPadding(false);
     int width = Math.min(
       getResources().getDisplayMetrics().widthPixels - ui.dp(48),
       ui.dp(680)

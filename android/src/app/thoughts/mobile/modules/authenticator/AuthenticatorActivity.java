@@ -99,7 +99,9 @@ public final class AuthenticatorActivity extends Activity implements Feature.Hos
 
   public void navigate(String id) {}
 
-  public void redraw() {}
+  public void redraw() {
+    if (feature != null) feature.redraw();
+  }
 
   public void status(String value) {
     android.widget.Toast.makeText(this, value, 1).show();

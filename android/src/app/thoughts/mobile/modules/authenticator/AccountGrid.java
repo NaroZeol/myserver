@@ -36,16 +36,16 @@ final class AccountGrid extends ViewGroup {
     this.beginEditing = beginEditing;
     this.moved = moved;
     float density = getResources().getDisplayMetrics().density;
-    this.lift = Math.round(9 * density);
+    this.lift = Math.round(6 * density);
     this.edge = Math.round(48 * density);
     setClipChildren(false);
+    setClipToPadding(false);
     setSaveEnabled(false);
     setSaveFromParentEnabled(false);
   }
 
   void addCard(View card) {
     addView(card);
-    card.setOnTouchListener(this::onCardTouch);
     card.setOnLongClickListener(
         view -> {
           if (!beginEditing.getAsBoolean()) return false;
@@ -62,15 +62,20 @@ final class AccountGrid extends ViewGroup {
 
   @Override
   protected void onMeasure(int widthSpec, int heightSpec) {
+    int padL = getPaddingLeft();
+    int padT = getPaddingTop();
+    int padR = getPaddingRight();
+    int padB = getPaddingBottom();
     int width = MeasureSpec.getSize(widthSpec);
-    int height = 0;
+    int innerWidth = Math.max(0, width - padL - padR);
+    int height = padT;
     int count = getChildCount();
     for (int start = 0; start < count; start += columns) {
       int end = Math.min(count, start + columns);
       int rowHeight = 0;
       for (int i = start; i < end; i++) {
         View child = getChildAt(i);
-        int w = MeasureSpec.makeMeasureSpec(cellWidth(width, i % columns), MeasureSpec.EXACTLY);
+        int w = MeasureSpec.makeMeasureSpec(cellWidth(innerWidth, i % columns), MeasureSpec.EXACTLY);
         child.measure(w, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
         rowHeight = Math.max(rowHeight, child.getMeasuredHeight());
       }
@@ -83,6 +88,7 @@ final class AccountGrid extends ViewGroup {
       }
       height += rowHeight + gap;
     }
+    height += padB;
     setMeasuredDimension(width, resolveSize(height, heightSpec));
   }
 
@@ -93,15 +99,18 @@ final class AccountGrid extends ViewGroup {
 
   @Override
   protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
-    int y = 0;
+    int padL = getPaddingLeft();
+    int padR = getPaddingRight();
+    int y = getPaddingTop();
     for (int start = 0; start < getChildCount(); start += columns) {
-      int x = 0;
+      int x = padL;
       int end = Math.min(start + columns, getChildCount());
       for (int i = start; i < end; i++) {
         View child = getChildAt(i);
         int w = child.getMeasuredWidth();
         int h = child.getMeasuredHeight();
-        int childLeft = getLayoutDirection() == LAYOUT_DIRECTION_RTL ? getWidth() - x - w : x;
+        int childLeft =
+            getLayoutDirection() == LAYOUT_DIRECTION_RTL ? getWidth() - padR - (x - padL) - w : x;
         child.layout(childLeft, y, childLeft + w, y + h);
         x += w + gap;
       }
@@ -109,30 +118,57 @@ final class AccountGrid extends ViewGroup {
     }
   }
 
-  private boolean onCardTouch(View card, MotionEvent event) {
+  @Override
+  public boolean dispatchTouchEvent(MotionEvent event) {
     int action = event.getActionMasked();
     if (action == MotionEvent.ACTION_DOWN) {
-      pressedCard = card;
+      pressedCard = findCardAt(event.getX(), event.getY());
       fingerX = event.getRawX();
       fingerY = event.getRawY();
-      return false;
-    }
-    if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
+    } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_POINTER_DOWN) {
       pressedCard = null;
-      if (draggedCard == null) return false;
-      finishDrag(false);
-      return true;
+      if (draggedCard != null) finishDrag(false);
     }
+    boolean handled = super.dispatchTouchEvent(event);
     if (action == MotionEvent.ACTION_UP) pressedCard = null;
-    if (draggedCard != card) return false;
+    return handled;
+  }
+
+  @Override
+  public boolean onInterceptTouchEvent(MotionEvent event) {
+    return draggedCard != null;
+  }
+
+  @Override
+  public boolean onTouchEvent(MotionEvent event) {
+    if (draggedCard == null) return super.onTouchEvent(event);
+    int action = event.getActionMasked();
     if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
       fingerX = event.getRawX();
       fingerY = event.getRawY();
       placeCards();
       if (action == MotionEvent.ACTION_UP) finishDrag(true);
       else scheduleEdgeScroll();
+      return true;
+    }
+    if (action == MotionEvent.ACTION_CANCEL) {
+      finishDrag(false);
+      return true;
     }
     return true;
+  }
+
+  private View findCardAt(float x, float y) {
+    for (int i = getChildCount() - 1; i >= 0; i--) {
+      View child = getChildAt(i);
+      if (x >= child.getLeft()
+          && x < child.getRight()
+          && y >= child.getTop()
+          && y < child.getBottom()) {
+        return child;
+      }
+    }
+    return null;
   }
 
   private void startDrag(View card) {
@@ -150,7 +186,7 @@ final class AccountGrid extends ViewGroup {
     }
     card.setPressed(false);
     card.setTranslationZ(lift);
-    card.animate().scaleX(1.025f).scaleY(1.025f).setDuration(130).start();
+    card.animate().scaleX(1.018f).scaleY(1.018f).setDuration(130).start();
   }
 
   private void placeCards() {

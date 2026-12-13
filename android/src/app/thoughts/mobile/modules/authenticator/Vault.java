@@ -9,21 +9,32 @@ import org.json.JSONObject;
 public final class Vault {
   private static final int MAX_LOCAL = VaultCrypto.MAX_PLAIN + 8192;
   public final List<OtpAccount> accounts = new ArrayList<>();
+  public final List<SecretEntry> secrets = new ArrayList<>();
+  public final List<BankCard> cards = new ArrayList<>();
   public byte[] key, salt;
   public String revision = UUID.randomUUID().toString(), server = "";
 
   public byte[] accountsJson() throws Exception {
     JSONArray array = new JSONArray();
     for (OtpAccount entry : accounts) array.put(entry.json());
-    byte[] data =
-        new JSONObject()
-            .put("version", 1)
-            .put("accounts", array)
-            .toString()
-            .getBytes(StandardCharsets.UTF_8);
-    if (accounts.size() > OtpImport.MAX_ACCOUNTS || data.length > VaultCrypto.MAX_PLAIN) {
+    JSONObject root = new JSONObject().put("version", 1).put("accounts", array);
+    if (!secrets.isEmpty()) {
+      JSONArray secretArray = new JSONArray();
+      for (SecretEntry entry : secrets) secretArray.put(entry.json());
+      root.put("secrets", secretArray);
+    }
+    if (!cards.isEmpty()) {
+      JSONArray cardArray = new JSONArray();
+      for (BankCard card : cards) cardArray.put(card.json());
+      root.put("cards", cardArray);
+    }
+    byte[] data = root.toString().getBytes(StandardCharsets.UTF_8);
+    if (accounts.size() > OtpImport.MAX_ACCOUNTS
+        || secrets.size() > SecretEntry.MAX_ENTRIES
+        || cards.size() > BankCard.MAX_CARDS
+        || data.length > VaultCrypto.MAX_PLAIN) {
       Arrays.fill(data, (byte) 0);
-      throw new IllegalArgumentException("最多保存 200 个账户，或 64 KB 账户数据");
+      throw new IllegalArgumentException("最多保存 200 个账户、200 条凭据与 100 张卡，或 64 KB 数据");
     }
     return data;
   }
@@ -75,6 +86,45 @@ public final class Vault {
         }
         result.accounts.add(a);
       }
+      Set<String> cardIds = new HashSet<>();
+      JSONArray cardList = data.optJSONArray("cards");
+      if (cardList != null) {
+        if (cardList.length() > BankCard.MAX_CARDS) throw new Exception();
+        for (int i = 0; i < cardList.length(); i++) {
+          BankCard c = BankCard.fromJson(cardList.getJSONObject(i));
+          if (!cardIds.add(c.id)) {
+            c.destroy();
+            throw new Exception();
+          }
+          result.cards.add(c);
+        }
+      }
+      JSONArray secretList = data.optJSONArray("secrets");
+      if (secretList != null) {
+        if (secretList.length() > SecretEntry.MAX_ENTRIES) throw new Exception();
+        Set<String> secretIds = new HashSet<>();
+        for (int i = 0; i < secretList.length(); i++) {
+          SecretEntry s = SecretEntry.fromJson(secretList.getJSONObject(i));
+          if (!secretIds.add(s.id)) {
+            s.destroy();
+            throw new Exception();
+          }
+          List<BankCard> migrated = BankCard.fromLegacySecretEntry(s);
+          if (migrated != null && result.cards.size() + migrated.size() <= BankCard.MAX_CARDS) {
+            for (BankCard mc : migrated) {
+              if (!cardIds.add(mc.id)) {
+                mc.destroy();
+                throw new Exception();
+              }
+              result.cards.add(mc);
+            }
+            s.destroy();
+          } else {
+            if (migrated != null) for (BankCard mc : migrated) mc.destroy();
+            result.secrets.add(s);
+          }
+        }
+      }
       return result;
     } catch (Exception error) {
       result.destroy();
@@ -100,6 +150,10 @@ public final class Vault {
   public void destroy() {
     for (OtpAccount a : accounts) a.destroy();
     accounts.clear();
+    for (SecretEntry s : secrets) s.destroy();
+    secrets.clear();
+    for (BankCard c : cards) c.destroy();
+    cards.clear();
     if (key != null) Arrays.fill(key, (byte) 0);
     if (salt != null) Arrays.fill(salt, (byte) 0);
     key = null;

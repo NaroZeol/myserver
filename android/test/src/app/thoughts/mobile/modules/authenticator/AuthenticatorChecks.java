@@ -72,6 +72,9 @@ public final class AuthenticatorChecks {
   public static void run() throws Exception {
     MigrationCompatibilityChecks.run();
     snapshotRestoreKeepsCountersAndOrder();
+    secretVaultRoundtripAndWipe();
+    bankCardVaultRoundtripMigrationAndWipe();
+    emvNfcReaderAndCardBrand();
     byte[] key = bytes("12345678901234567890");
     String[] hotp = {
       "755224", "287082", "359152", "969429", "338314", "254676", "287922", "162583", "399871",
@@ -269,6 +272,291 @@ public final class AuthenticatorChecks {
       older.destroy();
       if (recovered != null) recovered.destroy();
     }
+  }
+
+  private static void secretVaultRoundtripAndWipe() throws Exception {
+    Vault vault = new Vault();
+    Vault recovered = null;
+    Vault localReopened = null;
+    byte[] salt = VaultCrypto.random(16);
+    char[] password = "synthetic recovery password".toCharArray();
+    byte[] derived = VaultCrypto.derive(password, salt);
+    byte[] wire = null;
+    byte[] localWire = null;
+    try {
+      vault.key = derived.clone();
+      vault.salt = salt.clone();
+      List<SecretEntry.CheckItem> codes = SecretEntry.parseChecklist("aaaa-1111\nbbbb-2222\n");
+      codes.get(0).used = true;
+      List<char[]> words = SecretEntry.parseWords("alpha bravo charlie delta");
+      List<SecretEntry.KvRow> cardRows =
+          Arrays.asList(
+              new SecretEntry.KvRow("卡号", "62220001".toCharArray(), true),
+              new SecretEntry.KvRow("安全码", "342".toCharArray(), true));
+      List<SecretEntry.Field> fields =
+          Arrays.asList(
+              SecretEntry.Field.secret("主密钥", "master-key-xyz".toCharArray()),
+              SecretEntry.Field.checklist("恢复码", codes),
+              SecretEntry.Field.words("助记词", words),
+              SecretEntry.Field.kv("卡证", cardRows),
+              SecretEntry.Field.block(
+                  "私钥", "-----BEGIN KEY-----\nabc\n-----END KEY-----".toCharArray()));
+      SecretEntry entry = SecretEntry.create("card", "GitHub Recovery", "user@example.com", fields);
+      for (SecretEntry.CheckItem c : codes) c.destroy();
+      for (char[] w : words) Arrays.fill(w, '\0');
+      for (SecretEntry.KvRow r : cardRows) r.destroy();
+      for (SecretEntry.Field f : fields) f.destroy();
+
+      vault.secrets.add(entry);
+      check(entry.matches("github") && !entry.matches("master-key-xyz"), "search matches metadata only");
+      check(entry.fields.get(1).copyValue().equals("bbbb-2222"), "checklist copy prefers unused codes");
+
+      wire = vault.accountsJson();
+      JSONObject envelope = VaultCrypto.seal(wire, derived, salt);
+      check(
+          !envelope.toString().contains("master-key-xyz")
+              && !envelope.toString().contains("charlie")
+              && !envelope.toString().contains("62220001"),
+          "opaque recovery secret backup");
+      recovered = Vault.accountsFromJson(VaultCrypto.open(envelope, derived));
+      check(recovered.secrets.size() == 1, "secret entry recovered");
+      SecretEntry got = recovered.secrets.get(0);
+      check("card".equals(got.icon), "secret icon preserved");
+      check(got.sameContent(entry), "secret fields preserved across backup");
+      check(got.fields.get(1).items.get(0).used && !got.fields.get(1).items.get(1).used, "checklist used flag preserved");
+      check(got.fields.get(2).word(2).equals("charlie"), "word list order preserved");
+      check("安全码".equals(got.fields.get(3).rows.get(1).key) && "342".equals(got.fields.get(3).rows.get(1).text()), "kv card cvv preserved");
+      check(got.fields.get(4).lineCount() == 3, "block line count preserved");
+
+      localWire = vault.localJson();
+      localReopened = Vault.localFromJson(localWire);
+      check(localReopened.secrets.get(0).sameContent(entry), "local json secret roundtrip");
+
+      vault.destroy();
+      check(vault.secrets.isEmpty() && entry.fields.isEmpty(), "vault destroy wipes secrets");
+    } finally {
+      if (wire != null) Arrays.fill(wire, (byte) 0);
+      if (localWire != null) Arrays.fill(localWire, (byte) 0);
+      Arrays.fill(password, '\0');
+      Arrays.fill(derived, (byte) 0);
+      vault.destroy();
+      if (recovered != null) recovered.destroy();
+      if (localReopened != null) localReopened.destroy();
+    }
+  }
+
+  public static void bankCardVaultRoundtripMigrationAndWipe() throws Exception {
+    Vault vault = new Vault();
+    Vault recovered = null;
+    Vault localReopened = null;
+    Vault migratedVault = null;
+    byte[] salt = VaultCrypto.random(16);
+    char[] password = "synthetic recovery password".toCharArray();
+    byte[] derived = VaultCrypto.derive(password, salt);
+    byte[] wire = null;
+    byte[] localWire = null;
+    byte[] legacyWire = null;
+    try {
+      vault.key = derived.clone();
+      vault.salt = salt.clone();
+      List<SecretEntry.KvRow> extras =
+          Collections.singletonList(
+              new SecretEntry.KvRow("账单日", "15".toCharArray(), false));
+      BankCard card =
+          BankCard.create(
+              "HSBC Pulse",
+              "hsbc",
+              "unionpay",
+              "HKD",
+              "6214430000001234".toCharArray(),
+              "08/29".toCharArray(),
+              "456".toCharArray(),
+              "123456".toCharArray(),
+              "13800138000".toCharArray(),
+              extras);
+      for (SecretEntry.KvRow r : extras) r.destroy();
+
+      check(card.matches("hsbc") && card.matches("1234") && card.matches("账单日"), "card metadata match");
+      check(
+          !card.matches("6214430000001234") && !card.matches("456") && !card.matches("123456"),
+          "card secrets excluded from search");
+
+      vault.cards.add(card);
+      wire = vault.accountsJson();
+      JSONObject envelope = VaultCrypto.seal(wire, derived, salt);
+      check(
+          !envelope.toString().contains("6214430000001234")
+              && !envelope.toString().contains("456")
+              && !envelope.toString().contains("123456"),
+          "opaque card backup");
+      recovered = Vault.accountsFromJson(VaultCrypto.open(envelope, derived));
+      check(recovered.cards.size() == 1, "bank card recovered");
+      check(recovered.cards.get(0).sameContent(card), "bank card fields preserved across backup");
+
+      localWire = vault.localJson();
+      localReopened = Vault.localFromJson(localWire);
+      check(localReopened.cards.get(0).sameContent(card), "local json card roundtrip");
+
+      // Legacy pure-card SecretEntry migrates transparently into Vault.cards on load.
+      Vault legacy = new Vault();
+      List<SecretEntry.KvRow> legacyRows =
+          Arrays.asList(
+              new SecretEntry.KvRow("卡号", "6225880123456783".toCharArray(), true),
+              new SecretEntry.KvRow("有效期", "11/28".toCharArray(), false),
+              new SecretEntry.KvRow("安全码", "789".toCharArray(), true),
+              new SecretEntry.KvRow("PIN", "654321".toCharArray(), true),
+              new SecretEntry.KvRow("手机", "13900139000".toCharArray(), false),
+              new SecretEntry.KvRow("币种", "CNY".toCharArray(), false));
+      SecretEntry legacyEntry =
+          SecretEntry.create(
+              "card",
+              "CMB",
+              "salary",
+              Collections.singletonList(SecretEntry.Field.kv("卡证", legacyRows)));
+      for (SecretEntry.KvRow r : legacyRows) r.destroy();
+      legacy.secrets.add(legacyEntry);
+      legacyWire = legacy.accountsJson();
+      legacy.destroy();
+      migratedVault = Vault.accountsFromJson(legacyWire);
+      check(migratedVault.secrets.isEmpty() && migratedVault.cards.size() == 1, "legacy pure card migrated");
+      BankCard mc = migratedVault.cards.get(0);
+      check(
+          "CMB".equals(mc.title)
+              && "6225880123456783".equals(mc.pan())
+              && "11/28".equals(mc.expiry())
+              && "789".equals(mc.cvv())
+              && "654321".equals(mc.pin())
+              && "13900139000".equals(mc.phone())
+              && mc.extras.size() == 1
+              && "CNY".equals(mc.extras.get(0).text()),
+          "migrated card fields preserved");
+
+      vault.destroy();
+      check(vault.cards.isEmpty() && card.cleanPan().isEmpty(), "vault destroy wipes cards");
+    } finally {
+      if (wire != null) Arrays.fill(wire, (byte) 0);
+      if (localWire != null) Arrays.fill(localWire, (byte) 0);
+      if (legacyWire != null) Arrays.fill(legacyWire, (byte) 0);
+      Arrays.fill(password, '\0');
+      Arrays.fill(derived, (byte) 0);
+      vault.destroy();
+      if (recovered != null) recovered.destroy();
+      if (localReopened != null) localReopened.destroy();
+      if (migratedVault != null) migratedVault.destroy();
+    }
+  }
+
+  private static byte[] hexBytes(String hex) {
+    String clean = hex.replaceAll("\\s+", "");
+    byte[] out = new byte[clean.length() / 2];
+    for (int i = 0; i < out.length; i++) {
+      out[i] = (byte) Integer.parseInt(clean.substring(i * 2, i * 2 + 2), 16);
+    }
+    return out;
+  }
+
+  public static void emvNfcReaderAndCardBrand() throws Exception {
+    // 1. UnionPay PBOC: PPSE -> SELECT A000000333010101 -> PDOL -> GPO Format 1 (80) -> READ RECORD
+    EmvNfcReader.CardData unionPay =
+        EmvNfcReader.read(
+            cmd -> {
+              if (cmd.length > 5 && cmd[1] == (byte) 0xA4) {
+                if (cmd[4] == 0x0E) {
+                  // PPSE response with 61 -> 4F A000000333010101
+                  return hexBytes("6F21840E325041592E5359532E4444463031A50FBF0C0C610A4F08A0000003330101019000");
+                }
+                // AID SELECT FCI with PDOL 9F38 (9F66 4B, 9F7A 1B, 9F02 6B)
+                return hexBytes("6F188408A000000333010101A50C9F38099F66049F7A019F02069000");
+              }
+              if (cmd[1] == (byte) 0xA8) {
+                // GPO Format 1 (tag 80): AIP 2000 + AFL 08 01 01 00 (SFI 1, rec 1..1)
+                return hexBytes("80062000080101009000");
+              }
+              if (cmd[1] == (byte) 0xB2 && cmd[2] == 0x01 && cmd[3] == 0x0C) {
+                // 70 record with 5A (6225880123456783) and 5F24 (311231 -> 12/31)
+                return hexBytes("70105A0862258801234567835F24033112319000");
+              }
+              return hexBytes("6A82");
+            });
+    check("6225880123456783".equals(unionPay.pan), "UnionPay PAN read");
+    check("12/31".equals(unionPay.expiry), "UnionPay expiry read");
+    check("unionpay".equals(unionPay.network) && "银联借记卡".equals(unionPay.label), "UnionPay label");
+
+    // 2. Visa qVSDC: PPSE -> SELECT Visa AID -> GPO Format 2 (77) returning Track 2 (57) directly
+    EmvNfcReader.CardData visa =
+        EmvNfcReader.read(
+            cmd -> {
+              if (cmd[1] == (byte) 0xA4 && cmd[4] == 0x0E) {
+                return hexBytes("6F1E840E325041592E5359532E4444463031BF0C0B61094F07A00000000310109000");
+              }
+              if (cmd[1] == (byte) 0xA4) {
+                return hexBytes("6F0DA50B50095649534120434152449000");
+              }
+              if (cmd[1] == (byte) 0xA8) {
+                // Tag 57 Track 2: 4111111111111111 D 2807 ...
+                return hexBytes("770E570C4111111111111111D28071019000");
+              }
+              return hexBytes("6A82");
+            });
+    check("4111111111111111".equals(visa.pan), "Visa Track 2 PAN read");
+    check("07/28".equals(visa.expiry), "Visa Track 2 expiry read");
+    check("visa".equals(visa.network), "Visa network detected");
+
+    // 3. Mastercard: PPSE unsupported (6A82) -> fallback AID A0000000041010 -> GPO 6985 -> direct SFI 1 rec 1 Tag 9F6B
+    EmvNfcReader.CardData mc =
+        EmvNfcReader.read(
+            cmd -> {
+              if (cmd[1] == (byte) 0xA4) {
+                if (cmd[4] == 0x07 && cmd[5] == (byte) 0xA0 && cmd[9] == 0x04 && cmd[10] == 0x10) {
+                  return hexBytes("6F0CA50A9F12074D4320434152449000");
+                }
+                return hexBytes("6A82");
+              }
+              if (cmd[1] == (byte) 0xA8) return hexBytes("6985");
+              if (cmd[1] == (byte) 0xB2 && cmd[2] == 0x01 && cmd[3] == 0x0C) {
+                return hexBytes("700E9F6B0B5500000000000004D300419000");
+              }
+              return hexBytes("6A82");
+            });
+    check("5500000000000004".equals(mc.pan), "Mastercard fallback PAN read");
+    check("04/30".equals(mc.expiry), "Mastercard fallback expiry read");
+    check("mastercard".equals(mc.network), "Mastercard network detected");
+
+    // 4. Public bank BIN & finance catalog alignment detection
+    CardBrand.Style cmb = CardBrand.detect("6225880123456783", "", "");
+    check("招商银行".equals(cmb.bankName) && "cmb".equals(cmb.iconId) && "unionpay".equals(cmb.network), "CMB BIN detected");
+    CardBrand.Style cmbVisa = CardBrand.detect("4392250000000000", "", "");
+    check("招商银行".equals(cmbVisa.bankName) && "visa".equals(cmbVisa.network), "CMB Visa BIN detected");
+    CardBrand.Style boc = CardBrand.detect("6216610000000000", "", "");
+    check("中国银行".equals(boc.bankName) && "boc".equals(boc.iconId), "BOC BIN detected");
+    CardBrand.Style bochk = CardBrand.detect("5350750000000000", "", "");
+    check("中银香港".equals(bochk.bankName) && "bochk".equals(bochk.iconId), "BOCHK BIN detected");
+    CardBrand.Style hsbcHk = CardBrand.detect("6214430000000000", "", "");
+    check("汇丰银行".equals(hsbcHk.bankName) && "hsbc".equals(hsbcHk.iconId), "HSBC HK BIN detected");
+    CardBrand.Style zaBank = CardBrand.detect("4427510000000000", "", "");
+    check("众安银行".equals(zaBank.bankName) && "zabank".equals(zaBank.iconId) && "visa".equals(zaBank.network), "ZA Bank BIN detected");
+    CardBrand.Style zaTitle = CardBrand.detect("", "众安 ZA Card", "");
+    check("众安银行".equals(zaTitle.bankName) && "zabank".equals(zaTitle.iconId), "ZA Bank title alias detected");
+    CardBrand.Style hsbcTitle = CardBrand.detect("", "香港汇丰 Pulse", "");
+    check("汇丰银行".equals(hsbcTitle.bankName) && "hsbc".equals(hsbcTitle.iconId), "HK HSBC title alias detected");
+    CardBrand.Style explicitZa = CardBrand.detect(null, "zabank", "4000000000000000", "", "");
+    check("众安银行".equals(explicitZa.bankName) && "zabank".equals(explicitZa.iconId), "Explicit bankId override respected");
+    check("08/29".equals(CardBrand.formatExpiryInput("0829")), "expiry auto-formatted");
+    check("08".equals(CardBrand.formatExpiryInput("08/")), "expiry trailing slash stripped");
+
+    // 5. Unified card PAN masking preserves grouping and last 4 digits
+    check(
+        "•••• •••• •••• 6783".equals(CardBrand.formatPan("6225880123456783", true)),
+        "16-digit masked PAN keeps last 4");
+    check(
+        "6225 8801 2345 6783".equals(CardBrand.formatPan("6225880123456783", false)),
+        "16-digit unmasked PAN grouped cleanly");
+    check(
+        "•••• •••• •••• •••9 012".equals(CardBrand.formatPan("6216610123456789012", true)),
+        "19-digit masked PAN matches grouping");
+    check(
+        "6216 6101 2345 6789 012".equals(CardBrand.formatPan("6216610123456789012", false)),
+        "19-digit unmasked PAN grouped cleanly");
   }
 
   public static void main(String[] args) throws Exception {

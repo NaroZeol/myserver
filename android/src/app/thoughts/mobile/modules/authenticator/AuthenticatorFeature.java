@@ -6,6 +6,9 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Typeface;
+import android.nfc.NfcAdapter;
+import android.nfc.TagLostException;
+import android.nfc.tech.IsoDep;
 import android.os.*;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -16,6 +19,7 @@ import app.thoughts.mobile.core.Ui;
 import app.thoughts.mobile.core.connection.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import org.json.*;
 
@@ -24,7 +28,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   private final Feature.Host host;
   private boolean secureBefore, secureOwned;
   private boolean changingProtection;
-  private static final int AUTH = 71, PHOTO = 72, CAMERA = 73;
+  private static final int AUTH = 71, PHOTO = 72, CAMERA = 73, KEY_FILE = 74;
   private final ExecutorService io = Executors.newSingleThreadExecutor();
   private final Handler handler = new Handler(Looper.getMainLooper());
   private final List<Dialog> dialogs = new ArrayList<>();
@@ -38,25 +42,48 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   private Ui ui;
   private IssuerIcons issuerIcons;
   private LinearLayout content, list;
-  private boolean editingAccounts;
+  private static final long EDIT_GRACE_MS = 10 * 60 * 1000L;
+  private boolean editingAccounts, secretsAuthorized, pickingKeyFile, pausedEditing,
+      nfcReaderActive;
+  private String activeTab = "totp", pausedEditTab = "";
   private View layoutButton, addAccountButton, finishEditingButton;
+  private String pendingKeyTargetId, pendingKeyIcon;
+  private int pendingKeyFieldIndex = -1;
+  private long pausedEditingAt;
   private final List<View> accountMenus = new ArrayList<>();
   private QrCamera camera;
   private Runnable afterAuth;
   private CancellationSignal nativeAuth;
   private long unlockedUntil, epoch;
   private boolean foreground, busy, backingUp;
-  private String filter = "", notice = "";
+  private String filter = "", secretFilter = "", notice = "";
   private List<OtpAccount> preview = new ArrayList<>();
   private List<OtpAccount> restoreDraft;
+  private List<SecretEntry> restoreSecretsDraft;
+  private List<BankCard> restoreCardsDraft;
+  private SecretsUi secretsUi;
+  private CardsUi cardsUi;
   private BackupHistory backupHistory;
+  private final Runnable expirePausedEditing =
+      () -> {
+        if (pausedEditing) {
+          pausedEditing = false;
+          pausedEditTab = "";
+          if (secretsUi != null) secretsUi.clearAll();
+          if (cardsUi != null) cardsUi.clearAll();
+        }
+      };
+  private LinearLayout floatingNotice;
+  private View floatingNoticeDot;
+  private TextView floatingNoticeText;
+  private final Runnable hideFloatingNotice = this::dismissFloatingNotice;
   private final Runnable ticker =
       new Runnable() {
         public void run() {
           if (!foreground) return;
           if (unlockedUntil > 0 && SystemClock.elapsedRealtime() >= unlockedUntil) {
             lock();
-            render();
+            host.redraw();
           }
           updateCodes();
           handler.postDelayed(this, 1000 - System.currentTimeMillis() % 1000);
@@ -78,33 +105,146 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     return "验证器";
   }
 
+  @Override
+  public String title() {
+    if (vault != null) {
+      if ("secrets".equals(activeTab)) return secretsUi().pageTitle(vault.secrets);
+      if ("cards".equals(activeTab)) return cardsUi().pageTitle();
+    }
+    return "验证器";
+  }
+
+  @Override
+  public View headerTitleView() {
+    if (vault == null || editingAccounts) return null;
+    if ("secrets".equals(activeTab) && !"list".equals(secretsUi().mode)) return null;
+    if ("cards".equals(activeTab) && !"list".equals(cardsUi().mode)) return null;
+
+    LinearLayout row = new LinearLayout(this);
+    row.setGravity(Gravity.CENTER_VERTICAL);
+    HorizontalScrollView tabScroll = new HorizontalScrollView(this);
+    tabScroll.setHorizontalScrollBarEnabled(false);
+    tabScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    LinearLayout tabs = new LinearLayout(this);
+    tabs.setGravity(Gravity.CENTER_VERTICAL);
+    tabs.addView(headerTab("验证器", "totp", false));
+    tabs.addView(headerTab("凭据", "secrets", false));
+    tabs.addView(headerTab("卡包", "cards", true));
+    tabScroll.addView(tabs, new ViewGroup.LayoutParams(-2, -2));
+    row.addView(tabScroll, new LinearLayout.LayoutParams(0, -2, 1));
+    if ("cards".equals(activeTab)) {
+      if (!vault.cards.isEmpty()) {
+        boolean dual = cardsTwoColumns();
+        View layoutBtn =
+            ui.iconButton(
+                dual ? "layout_rows" : "layout_columns",
+                dual ? "切换单栏布局" : "切换双栏布局",
+                () -> {
+                  getSharedPreferences("authenticator_display", MODE_PRIVATE)
+                      .edit()
+                      .putBoolean("cards_two_columns", !dual)
+                      .apply();
+                  host.redraw();
+                });
+        Button finishBtn = ui.button("完成", () -> cardsUi().setListEditing(false), false);
+        finishBtn.setTextColor(Ui.BLUE);
+        finishBtn.setPadding(ui.dp(8), 0, ui.dp(8), 0);
+        finishBtn.setMinWidth(0);
+        finishBtn.setMinimumWidth(0);
+        row.addView(layoutBtn);
+        row.addView(finishBtn);
+        cardsUi().bindToolbar(null, layoutBtn, finishBtn);
+      } else if (cardsUi != null) {
+        cardsUi.clearChromeRefs();
+      }
+    }
+    return row;
+  }
+
+  private LinearLayout headerTab(String label, String tabId, boolean last) {
+    boolean active = tabId.equals(activeTab);
+    LinearLayout tab = ui.column();
+    tab.setGravity(Gravity.CENTER);
+    tab.setMinimumHeight(ui.dp(48));
+    tab.setPadding(ui.dp(3), 0, ui.dp(3), 0);
+
+    TextView tv = ui.text(label, active ? 18 : 15, active ? Ui.INK : Ui.MUTED);
+    tv.setTypeface(
+        Typeface.create(active ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+    tv.setSingleLine(true);
+    tab.addView(tv, new LinearLayout.LayoutParams(-2, -2));
+
+    View bar = new View(this);
+    if (active) bar.setBackground(ui.flatBackground(Ui.BLUE, 2));
+    LinearLayout.LayoutParams bp =
+        new LinearLayout.LayoutParams(ui.dp(18), Math.max(2, ui.dp(3)));
+    bp.topMargin = ui.dp(4);
+    tab.addView(bar, bp);
+
+    LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(-2, ui.dp(48));
+    if (!last) tp.setMarginEnd(ui.dp(8));
+    tab.setLayoutParams(tp);
+    tab.setFocusable(true);
+    tab.setOnClickListener(v -> switchTab(tabId));
+    return tab;
+  }
+
   public String headerAction() {
+    if (vault != null) {
+      if ("secrets".equals(activeTab)) return secretsUi().headerAction();
+      if ("cards".equals(activeTab)) return cardsUi().headerAction();
+    }
     return "验证器菜单";
   }
 
   public String headerIcon() {
+    if (vault != null) {
+      if ("secrets".equals(activeTab)) return secretsUi().headerIcon();
+      if ("cards".equals(activeTab)) return cardsUi().headerIcon();
+    }
     return "settings";
   }
 
   public void performHeaderAction() {
+    if (vault != null) {
+      if ("secrets".equals(activeTab)) {
+        secretsUi().performHeaderAction(vault.secrets);
+        return;
+      }
+      if ("cards".equals(activeTab)) {
+        cardsUi().performHeaderAction(vault.cards);
+        return;
+      }
+    }
     management();
   }
 
   public void resume() {
     if (foreground) return;
     foreground = true;
+    handler.removeCallbacks(expirePausedEditing);
+    if (pausedEditing && SystemClock.elapsedRealtime() - pausedEditingAt > EDIT_GRACE_MS) {
+      pausedEditing = false;
+      pausedEditTab = "";
+      if (secretsUi != null) secretsUi.clearAll();
+      if (cardsUi != null) cardsUi.clearAll();
+    }
     protectWindow();
     if (vault == null && local.exists()) {
       try {
-        if (!local.protectedMode())
+        if (!local.protectedMode()) {
           completeUnlock(
               () -> {
-                render();
+                consumePausedEditing();
+                host.redraw();
                 retryBackup();
               });
+        } else {
+          host.redraw();
+        }
       } catch (Exception error) {
         notice = "本地验证器无法读取，请从备份恢复";
-        render();
+        host.redraw();
       }
     }
     handler.removeCallbacks(ticker);
@@ -129,7 +269,17 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
       changingProtection = false;
     }
     handler.removeCallbacks(ticker);
-    lock();
+    boolean keepSecretEdit =
+        vault != null
+            && "secrets".equals(activeTab)
+            && secretsUi != null
+            && secretsUi.isEditing();
+    boolean keepCardEdit =
+        vault != null
+            && "cards".equals(activeTab)
+            && cardsUi != null
+            && cardsUi.isEditing();
+    lock(keepSecretEdit || keepCardEdit);
     render();
     if (secureOwned && !secureBefore)
       activity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -139,7 +289,17 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   public void destroy() {
     afterAuth = null;
     changingProtection = false;
-    lock();
+    pickingKeyFile = false;
+    pausedEditing = false;
+    stopNfcReader();
+    handler.removeCallbacks(expirePausedEditing);
+    pendingKeyTargetId = null;
+    pendingKeyIcon = null;
+    pendingKeyFieldIndex = -1;
+    lock(false);
+    floatingNotice = null;
+    floatingNoticeDot = null;
+    floatingNoticeText = null;
     handler.removeCallbacksAndMessages(null);
     io.shutdown();
   }
@@ -165,7 +325,13 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   }
 
   private void lock() {
+    lock(false);
+  }
+
+  private void lock(boolean keepEditingDraft) {
     epoch++;
+    stopNfcReader();
+    dismissFloatingNotice();
     synchronized (pendingPasswords) {
       for (char[] password : pendingPasswords) Arrays.fill(password, '\0');
       pendingPasswords.clear();
@@ -183,8 +349,46 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     preview = new ArrayList<>();
     if (restoreDraft != null) destroy(restoreDraft);
     restoreDraft = null;
+    if (restoreSecretsDraft != null) destroySecrets(restoreSecretsDraft);
+    restoreSecretsDraft = null;
+    if (restoreCardsDraft != null) destroyCards(restoreCardsDraft);
+    restoreCardsDraft = null;
     if (vault != null) vault.destroy();
     vault = null;
+    if (keepEditingDraft
+        && "cards".equals(activeTab)
+        && cardsUi != null
+        && cardsUi.isEditing()) {
+      cardsUi.clearViews();
+      if (secretsUi != null) secretsUi.clearAll();
+      pausedEditTab = "cards";
+      pausedEditing = true;
+      pausedEditingAt = SystemClock.elapsedRealtime();
+      handler.removeCallbacks(expirePausedEditing);
+      handler.postDelayed(expirePausedEditing, EDIT_GRACE_MS);
+    } else if (keepEditingDraft
+        && "secrets".equals(activeTab)
+        && secretsUi != null
+        && secretsUi.isEditing()) {
+      secretsUi.clearViews();
+      if (cardsUi != null) cardsUi.clearAll();
+      pausedEditTab = "secrets";
+      pausedEditing = true;
+      pausedEditingAt = SystemClock.elapsedRealtime();
+      handler.removeCallbacks(expirePausedEditing);
+      handler.postDelayed(expirePausedEditing, EDIT_GRACE_MS);
+    } else {
+      handler.removeCallbacks(expirePausedEditing);
+      pausedEditing = false;
+      pausedEditTab = "";
+      if (secretsUi != null) secretsUi.clearAll();
+      if (cardsUi != null) cardsUi.clearAll();
+    }
+    if (!pickingKeyFile) {
+      pendingKeyTargetId = null;
+      pendingKeyIcon = null;
+      pendingKeyFieldIndex = -1;
+    }
     if (list != null) list.removeAllViews();
     list = null;
     codeViews.clear();
@@ -192,14 +396,51 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     meters.clear();
     hotpCodes.clear();
     filter = "";
+    secretFilter = "";
+    activeTab = "totp";
+    secretsAuthorized = false;
     editingAccounts = false;
     accountMenus.clear();
     layoutButton = addAccountButton = finishEditingButton = null;
     if (content != null) content.removeAllViews();
   }
 
+  private boolean consumePausedEditing() {
+    if (!pausedEditing) return false;
+    boolean validCard = "cards".equals(pausedEditTab) && cardsUi != null && cardsUi.isEditing();
+    boolean validSecret =
+        "secrets".equals(pausedEditTab) && secretsUi != null && secretsUi.isEditing();
+    if (!validCard && !validSecret) {
+      pausedEditing = false;
+      pausedEditTab = "";
+      return false;
+    }
+    pausedEditing = false;
+    handler.removeCallbacks(expirePausedEditing);
+    if (SystemClock.elapsedRealtime() - pausedEditingAt > EDIT_GRACE_MS) {
+      pausedEditTab = "";
+      if (secretsUi != null) secretsUi.clearAll();
+      if (cardsUi != null) cardsUi.clearAll();
+      return false;
+    }
+    activeTab = pausedEditTab;
+    pausedEditTab = "";
+    secretsAuthorized = true;
+    return true;
+  }
+
   private static void destroy(List<OtpAccount> values) {
     for (OtpAccount value : values) value.destroy();
+    values.clear();
+  }
+
+  private static void destroySecrets(List<SecretEntry> values) {
+    for (SecretEntry value : values) value.destroy();
+    values.clear();
+  }
+
+  private static void destroyCards(List<BankCard> values) {
+    for (BankCard value : values) value.destroy();
     values.clear();
   }
 
@@ -330,13 +571,59 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
           uris.add(data.getClipData().getItemAt(i).getUri());
       } else if (data.getData() != null) uris.add(data.getData());
       unlock(() -> readImages(uris));
+    } else if (request == KEY_FILE) {
+      String targetId = pendingKeyTargetId;
+      String icon = pendingKeyIcon;
+      int fieldIndex = pendingKeyFieldIndex;
+      pickingKeyFile = false;
+      pendingKeyTargetId = null;
+      pendingKeyIcon = null;
+      pendingKeyFieldIndex = -1;
+      if (result != Activity.RESULT_OK || data == null || data.getData() == null) return;
+      android.net.Uri uri = data.getData();
+      long token = epoch;
+      io.execute(
+          () -> {
+            String text = null;
+            String err = null;
+            try {
+              text = readUtf8TextFile(uri, SecretEntry.MAX_TEXT);
+            } catch (Exception e) {
+              err = e.getMessage();
+            }
+            String loaded = text;
+            String errorMsg = err;
+            runOnUiThread(
+                () -> {
+                  if (token != epoch || isFinishing() || isDestroyed()) return;
+                  if (loaded == null) {
+                    status(errorMsg == null ? "无法读取密钥文件" : errorMsg);
+                    return;
+                  }
+                  unlock(
+                      () -> {
+                        if (vault == null) return;
+                        consumePausedEditing();
+                        secretsAuthorized = true;
+                        activeTab = "secrets";
+                        if (secretsUi().isEditing())
+                          secretsUi().applyKeyFileToDraft(fieldIndex, loaded);
+                        else
+                          secretsUi().openWithKeyFile(
+                              targetId, icon, fieldIndex, vault.secrets, loaded);
+                        host.redraw();
+                      });
+                });
+          });
     }
   }
 
   private void completeUnlock(Runnable next) {
     try {
       if (local.exists() && vault == null) vault = local.load();
-      unlockedUntil = protectedMode() ? SystemClock.elapsedRealtime() + 240000 : Long.MAX_VALUE;
+      boolean protectedAccess = protectedMode();
+      unlockedUntil = protectedAccess ? SystemClock.elapsedRealtime() + 240000 : Long.MAX_VALUE;
+      if (protectedAccess) secretsAuthorized = true;
       // onActivityResult can precede onResume; all secret work below remains on the main thread.
       next.run();
     } catch (android.security.keystore.UserNotAuthenticatedException error) {
@@ -393,12 +680,16 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     layoutButton = addAccountButton = finishEditingButton = null;
     content.setSaveEnabled(false);
     content.setSaveFromParentEnabled(false);
+    content.setClipChildren(false);
+    content.setClipToPadding(false);
     if (Build.VERSION.SDK_INT >= 26)
       content.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
     codeViews.clear();
     hotpActions.clear();
     meters.clear();
     if (vault == null) {
+      if (secretsUi != null) secretsUi.clearViews();
+      if (cardsUi != null) cardsUi.clearViews();
       ui.space(content, 16);
       android.widget.ImageView emblem = new android.widget.ImageView(this);
       emblem.setImageDrawable(Ui.icon("authenticator", Ui.BLUE));
@@ -418,7 +709,8 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                       () -> {
                         if (vault == null) createVault();
                         else {
-                          render();
+                          consumePausedEditing();
+                          host.redraw();
                           retryBackup();
                         }
                       }),
@@ -427,6 +719,34 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
         ui.space(content, 16);
         content.addView(ui.text(notice, 14, Ui.ALERT));
       }
+      return;
+    }
+    if ("cards".equals(activeTab)) {
+      if (!"list".equals(cardsUi().mode)) {
+        cardsUi().renderForm(content, vault.cards);
+        return;
+      }
+      content.setPadding(0, ui.dp(8), 0, ui.dp(24));
+      list = ui.column();
+      list.setClipChildren(false);
+      list.setClipToPadding(false);
+      content.addView(list);
+      renderList();
+      return;
+    }
+    if ("secrets".equals(activeTab)) {
+      if (!"list".equals(secretsUi().mode)) {
+        secretsUi().renderPage(content, vault.secrets);
+        return;
+      }
+      if (!vault.secrets.isEmpty()) {
+        renderSearchToolbar("搜索凭据");
+      }
+      list = ui.column();
+      list.setClipChildren(false);
+      list.setClipToPadding(false);
+      content.addView(list);
+      renderList();
       return;
     }
     if (!vault.accounts.isEmpty()) {
@@ -472,8 +792,36 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
           });
     }
     list = ui.column();
+    list.setClipChildren(false);
+    list.setClipToPadding(false);
     content.addView(list);
     renderList();
+  }
+
+  private void renderSearchToolbar(String hint) {
+    LinearLayout toolbar = new LinearLayout(this);
+    toolbar.setGravity(Gravity.CENTER_VERTICAL);
+    EditText search = field(hint, false);
+    search.setInputType(
+        android.text.InputType.TYPE_CLASS_TEXT
+            | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+    search.setText(secretFilter);
+    search.setPadding(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(6));
+    search.setBackground(ui.flatBackground(0xfff3f0ea, 12));
+    toolbar.addView(search, new LinearLayout.LayoutParams(0, ui.dp(40), 1));
+    content.addView(toolbar);
+    ui.space(content, 10);
+    search.addTextChangedListener(
+        new TextWatcher() {
+          public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+
+          public void onTextChanged(CharSequence s, int st, int b, int c) {
+            secretFilter = s.toString();
+            renderList();
+          }
+
+          public void afterTextChanged(Editable e) {}
+        });
   }
 
   private void management() {
@@ -502,6 +850,45 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
             .create());
   }
 
+  private void switchTab(String tab) {
+    if (vault == null || busy || tab.equals(activeTab)) return;
+    if (cardsUi != null) cardsUi.setListEditing(false);
+    if ("totp".equals(tab)) {
+      activeTab = "totp";
+      editingAccounts = false;
+      secretFilter = "";
+      host.redraw();
+      return;
+    }
+    Runnable proceed =
+        () -> {
+          activeTab = tab;
+          editingAccounts = false;
+          secretFilter = "";
+          host.redraw();
+        };
+    if (secretsAuthorized) {
+      proceed.run();
+      return;
+    }
+    KeyguardManager manager = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+    if (!manager.isDeviceSecure()) {
+      secretsAuthorized = true;
+      proceed.run();
+      return;
+    }
+    authenticate(
+        () -> {
+          secretsAuthorized = true;
+          proceed.run();
+        },
+        null,
+        "cards".equals(tab) ? "查看卡包" : "查看私密凭据",
+        "cards".equals(tab)
+            ? "验证身份后查看银行卡信息"
+            : "验证身份后查看恢复码、助记词与凭据");
+  }
+
   private static String accountTitle(OtpAccount account) {
     return account.issuer.isEmpty() ? account.name : account.issuer;
   }
@@ -511,13 +898,46 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
         .getBoolean("two_columns", false);
   }
 
+  private boolean cardsTwoColumns() {
+    return getSharedPreferences("authenticator_display", MODE_PRIVATE)
+        .getBoolean("cards_two_columns", false);
+  }
+
+  @Override
+  public void renderFooter(LinearLayout footer) {
+    footer.removeAllViews();
+    if (cardsUi != null && (vault == null || !"cards".equals(activeTab) || !"list".equals(cardsUi.mode))) {
+      cardsUi.clearChromeRefs();
+    }
+  }
+
   @Override
   public boolean hasBack() {
-    return editingAccounts;
+    return editingAccounts
+        || (vault != null && "secrets".equals(activeTab) && !"list".equals(secretsUi().mode))
+        || (vault != null
+            && "cards".equals(activeTab)
+            && (!"list".equals(cardsUi().mode) || cardsUi().isListEditing()));
   }
 
   @Override
   public void back() {
+    if (vault != null && "secrets".equals(activeTab)) {
+      if (!secretsUi().handleBack()) {
+        activeTab = "totp";
+        secretFilter = "";
+        host.redraw();
+      }
+      return;
+    }
+    if (vault != null && "cards".equals(activeTab)) {
+      if (!cardsUi().handleBack()) {
+        activeTab = "totp";
+        secretFilter = "";
+        host.redraw();
+      }
+      return;
+    }
     setEditingAccounts(false);
   }
 
@@ -625,6 +1045,17 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     hotpActions.clear();
     meters.clear();
     accountMenus.clear();
+    if ("cards".equals(activeTab)) {
+      cardsUi().renderList(list, vault.cards, "", cardsTwoColumns());
+      return;
+    }
+    if ("secrets".equals(activeTab)) {
+      secretsUi().renderList(
+          list,
+          vault.secrets,
+          secretFilter.toLowerCase(Locale.ROOT).trim());
+      return;
+    }
     String query = filter.toLowerCase(Locale.ROOT).trim();
     List<OtpAccount> visible = visibleAccounts(query);
     if (visible.isEmpty()) {
@@ -832,40 +1263,22 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
         updateCodes();
         retryBackup();
       }
-      ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-      ClipData clip = ClipData.newPlainText("2FA 验证码", code);
-      if (Build.VERSION.SDK_INT >= 33) {
-        PersistableBundle extras = new PersistableBundle();
-        extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
-        clip.getDescription().setExtras(extras);
-      }
-      clipboard.setPrimaryClip(clip);
-      status("验证码已复制");
-      // Clip timestamp prevents clearing a newer clipboard item with the same text.
-      long timestamp =
-          clipboard.getPrimaryClipDescription() == null
-              ? -1
-              : clipboard.getPrimaryClipDescription().getTimestamp();
-      handler.postDelayed(
-          () -> {
-            try {
-              ClipDescription desc = clipboard.getPrimaryClipDescription();
-              ClipData current = clipboard.getPrimaryClip();
-              if (desc != null
-                  && desc.getTimestamp() == timestamp
-                  && current != null
-                  && current.getItemCount() == 1
-                  && code.contentEquals(current.getItemAt(0).getText())) {
-                if (Build.VERSION.SDK_INT >= 28) clipboard.clearPrimaryClip();
-                else clipboard.setPrimaryClip(ClipData.newPlainText("", ""));
-              }
-            } catch (Exception ignored) {
-            }
-          },
-          30000);
+      copySensitive("2FA 验证码", code, "已复制 " + accountTitle(entry) + " 验证码");
     } catch (Exception error) {
       status("验证码未复制，请重新解锁后重试");
     }
+  }
+
+  private void copySensitive(String label, String value, String feedback) {
+    ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+    ClipData clip = ClipData.newPlainText(label, value);
+    if (Build.VERSION.SDK_INT >= 33) {
+      PersistableBundle extras = new PersistableBundle();
+      extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+      clip.getDescription().setExtras(extras);
+    }
+    clipboard.setPrimaryClip(clip);
+    status(feedback);
   }
 
   private EditText field(String hint, boolean secret) {
@@ -891,7 +1304,15 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   }
 
   private void show(Dialog dialog) {
-    dialog.setOnDismissListener(d -> dialogs.remove(dialog));
+    show(dialog, null);
+  }
+
+  private void show(Dialog dialog, Runnable onDismiss) {
+    dialog.setOnDismissListener(
+        d -> {
+          if (onDismiss != null) onDismiss.run();
+          dialogs.remove(dialog);
+        });
     dialogs.add(dialog);
     dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     dialog.show();
@@ -969,7 +1390,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                           local.save(created);
                           vault = created;
                           busy = false;
-                          render();
+                          host.redraw();
                           backupAccess(() -> bindAndBackup(true));
                         } catch (Exception error) {
                           created.destroy();
@@ -1257,17 +1678,515 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
             });
   }
 
+  private SecretsUi secretsUi() {
+    if (secretsUi != null) return secretsUi;
+    secretsUi =
+        new SecretsUi(
+            new SecretsUi.Host() {
+              public Ui ui() {
+                return ui;
+              }
+
+              public Context context() {
+                return AuthenticatorFeature.this;
+              }
+
+              public void showDialog(Dialog dialog, Runnable onDismiss) {
+                show(dialog, onDismiss);
+              }
+
+              public void copySensitive(String label, String value) {
+                AuthenticatorFeature.this.copySensitive(
+                    label, value, formatCopyFeedback(label));
+              }
+
+              public void status(String message) {
+                AuthenticatorFeature.this.status(message);
+              }
+
+              public void redrawHeader() {
+                host.redraw();
+              }
+
+              public void renderBody() {
+                render();
+              }
+
+              public void pickKeyFile() {
+                pendingKeyTargetId = secretsUi().draftTargetId();
+                pendingKeyIcon = secretsUi().draftIcon();
+                pendingKeyFieldIndex = secretsUi().draftPendingFieldIndex();
+                pickingKeyFile = true;
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                try {
+                  startActivityForResult(intent, KEY_FILE);
+                } catch (Exception e) {
+                  pickingKeyFile = false;
+                  pendingKeyTargetId = null;
+                  pendingKeyIcon = null;
+                  pendingKeyFieldIndex = -1;
+                  status("无法打开文件选择器");
+                }
+              }
+
+              public boolean saveEntry(SecretEntry previous, SecretEntry updated) {
+                if (vault == null || busy) return false;
+                if (previous == null && vault.secrets.size() >= SecretEntry.MAX_ENTRIES) {
+                  status("最多保存 200 条凭据");
+                  return false;
+                }
+                int index = previous == null ? -1 : vault.secrets.indexOf(previous);
+                if (previous != null && index < 0) return false;
+                if (index < 0) vault.secrets.add(0, updated);
+                else vault.secrets.set(index, updated);
+                try {
+                  persist();
+                } catch (Exception e) {
+                  if (index < 0) vault.secrets.remove(updated);
+                  else vault.secrets.set(index, previous);
+                  status("保存失败，请检查容量或重新解锁");
+                  return false;
+                }
+                if (previous != null) previous.destroy();
+                activeTab = "secrets";
+                retryBackup();
+                status("凭据已保存");
+                return true;
+              }
+
+              public void toggleChecklistUsed(
+                  SecretEntry entry, SecretEntry.CheckItem item) {
+                if (vault == null || busy) return;
+                item.used = !item.used;
+                try {
+                  persist();
+                  render();
+                  retryBackup();
+                } catch (Exception e) {
+                  item.used = !item.used;
+                  status("状态未保存，请重试");
+                }
+              }
+
+              public void requestDelete(SecretEntry entry) {
+                if (vault == null || busy || afterAuth != null) return;
+                String secretId = entry.id;
+                show(
+                    new AlertDialog.Builder(AuthenticatorFeature.this)
+                        .setTitle("删除这条凭据？")
+                        .setMessage(entry.title + "\n删除后仅可从历史备份中恢复。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton(
+                            "验证后删除",
+                            (d, w) -> {
+                              if (vault == null || busy || afterAuth != null) return;
+                              authenticate(
+                                  () -> deleteVerifiedSecret(secretId),
+                                  null,
+                                  "确认删除凭据",
+                                  "验证身份后删除该凭据");
+                            })
+                        .create());
+              }
+            });
+    return secretsUi;
+  }
+
+  private void deleteVerifiedSecret(String secretId) {
+    if (vault == null) return;
+    for (int index = 0; index < vault.secrets.size(); index++) {
+      SecretEntry entry = vault.secrets.get(index);
+      if (!entry.id.equals(secretId)) continue;
+      vault.secrets.remove(index);
+      try {
+        persist();
+      } catch (Exception e) {
+        vault.secrets.add(index, entry);
+        render();
+        status("删除未保存，请重新解锁后重试");
+        return;
+      }
+      entry.destroy();
+      if (secretsUi != null && secretId.equals(secretsUi.activeId)) {
+        secretsUi.activeId = null;
+        secretsUi.editing = false;
+        secretsUi.mode = "list";
+      }
+      host.redraw();
+      retryBackup();
+      status("凭据已删除");
+      return;
+    }
+    render();
+  }
+
+  private CardsUi cardsUi() {
+    if (cardsUi != null) return cardsUi;
+    cardsUi =
+        new CardsUi(
+            new CardsUi.Host() {
+              public Ui ui() {
+                return ui;
+              }
+
+              public Context context() {
+                return AuthenticatorFeature.this;
+              }
+
+              public void showDialog(Dialog dialog, Runnable onDismiss) {
+                show(dialog, onDismiss);
+              }
+
+              public void copySensitive(String label, String value) {
+                AuthenticatorFeature.this.copySensitive(
+                    label, value, formatCopyFeedback(label));
+              }
+
+              public void status(String message) {
+                AuthenticatorFeature.this.status(message);
+              }
+
+              public void redrawHeader() {
+                host.redraw();
+              }
+
+              public void renderBody() {
+                render();
+              }
+
+              public boolean hasNfc() {
+                return NfcAdapter.getDefaultAdapter(AuthenticatorFeature.this) != null;
+              }
+
+              public void scanNfcCard(Consumer<EmvNfcReader.CardData> onCard) {
+                AuthenticatorFeature.this.scanNfcCard(onCard);
+              }
+
+              public boolean saveCard(BankCard previous, BankCard updated) {
+                if (vault == null || busy) return false;
+                if (previous == null && vault.cards.size() >= BankCard.MAX_CARDS) {
+                  status("最多保存 100 张银行卡");
+                  return false;
+                }
+                int index = previous == null ? -1 : vault.cards.indexOf(previous);
+                if (previous != null && index < 0) return false;
+                if (index < 0) vault.cards.add(0, updated);
+                else vault.cards.set(index, updated);
+                try {
+                  persist();
+                } catch (Exception e) {
+                  if (index < 0) vault.cards.remove(updated);
+                  else vault.cards.set(index, previous);
+                  status("保存失败，请检查容量或重新解锁");
+                  return false;
+                }
+                if (previous != null) previous.destroy();
+                activeTab = "cards";
+                retryBackup();
+                status("银行卡已保存");
+                return true;
+              }
+
+              public void moveCards(List<BankCard> visible, int from, int to) {
+                AuthenticatorFeature.this.moveCards(visible, from, to);
+              }
+
+              public void requestDelete(BankCard card) {
+                if (vault == null || busy || afterAuth != null) return;
+                String cardId = card.id;
+                show(
+                    new AlertDialog.Builder(AuthenticatorFeature.this)
+                        .setTitle("删除这张银行卡？")
+                        .setMessage(card.title + "\n删除后仅可从历史备份中恢复。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton(
+                            "验证后删除",
+                            (d, w) -> {
+                              if (vault == null || busy || afterAuth != null) return;
+                              authenticate(
+                                  () -> deleteVerifiedCard(cardId),
+                                  null,
+                                  "确认删除银行卡",
+                                  "验证身份后删除该银行卡");
+                            })
+                        .create());
+              }
+            });
+    return cardsUi;
+  }
+
+  private void moveCards(List<BankCard> visible, int from, int to) {
+    if (vault == null || busy || from == to) return;
+    List<BankCard> original = new ArrayList<>(vault.cards);
+    List<BankCard> order = new ArrayList<>(visible);
+    order.add(to, order.remove(from));
+    Set<BankCard> positions = new HashSet<>(visible);
+    int next = 0;
+    for (int i = 0; i < original.size(); i++) {
+      if (positions.contains(original.get(i))) vault.cards.set(i, order.get(next++));
+    }
+    try {
+      persist();
+    } catch (Exception e) {
+      vault.cards.clear();
+      vault.cards.addAll(original);
+      status("排序未保存，请重试");
+      return;
+    }
+    renderList();
+    retryBackup();
+  }
+
+  private void deleteVerifiedCard(String cardId) {
+    if (vault == null) return;
+    for (int index = 0; index < vault.cards.size(); index++) {
+      BankCard card = vault.cards.get(index);
+      if (!card.id.equals(cardId)) continue;
+      vault.cards.remove(index);
+      try {
+        persist();
+      } catch (Exception e) {
+        vault.cards.add(index, card);
+        render();
+        status("删除未保存，请重新解锁后重试");
+        return;
+      }
+      card.destroy();
+      if (cardsUi != null && cardId.equals(cardsUi.activeId)) {
+        cardsUi.clearAll();
+      }
+      host.redraw();
+      retryBackup();
+      status("银行卡已删除");
+      return;
+    }
+    render();
+  }
+
+  private void stopNfcReader() {
+    if (!nfcReaderActive) return;
+    nfcReaderActive = false;
+    NfcAdapter adapter = NfcAdapter.getDefaultAdapter(this);
+    if (adapter != null) {
+      try {
+        adapter.disableReaderMode(activity());
+      } catch (Exception ignored) {}
+    }
+  }
+
+  private void scanNfcCard(Consumer<EmvNfcReader.CardData> onCard) {
+    NfcAdapter adapter = NfcAdapter.getDefaultAdapter(this);
+    if (adapter == null) {
+      status("当前设备不支持 NFC");
+      return;
+    }
+    if (!adapter.isEnabled()) {
+      show(
+          new AlertDialog.Builder(this)
+              .setTitle("NFC 未开启")
+              .setMessage("开启 NFC 后可将银行卡贴近手机背面读取卡号和有效期。")
+              .setNegativeButton("取消", null)
+              .setPositiveButton(
+                  "去开启",
+                  (d, w) -> {
+                    try {
+                      startActivity(
+                          new Intent(android.provider.Settings.ACTION_NFC_SETTINGS));
+                    } catch (Exception ignored) {
+                      status("请在系统设置中开启 NFC");
+                    }
+                  })
+              .create());
+      return;
+    }
+
+    Dialog sheet = new Dialog(this);
+    sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+    LinearLayout root = ui.column();
+    android.graphics.drawable.GradientDrawable bg =
+        new android.graphics.drawable.GradientDrawable();
+    bg.setColor(Ui.PAPER);
+    float r = ui.dp(20);
+    bg.setCornerRadii(new float[] {r, r, r, r, 0, 0, 0, 0});
+    root.setBackground(bg);
+    root.setGravity(Gravity.CENTER_HORIZONTAL);
+    root.setPadding(ui.dp(24), ui.dp(10), ui.dp(24), ui.dp(24));
+
+    View handle = new View(this);
+    handle.setBackground(ui.flatBackground(0xffd5cfc4, 2));
+    LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(ui.dp(34), ui.dp(3));
+    hp.bottomMargin = ui.dp(20);
+    root.addView(handle, hp);
+
+    LinearLayout badge = ui.column();
+    badge.setGravity(Gravity.CENTER);
+    badge.setBackground(ui.flatBackground(0x149b5a43, 28));
+    ImageView icon = new ImageView(this);
+    icon.setImageDrawable(SecretIcons.get("card", Ui.BLUE));
+    badge.addView(icon, new LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)));
+    root.addView(badge, new LinearLayout.LayoutParams(ui.dp(56), ui.dp(56)));
+
+    ui.space(root, 14);
+    TextView prompt = ui.text("将银行卡贴近手机背面", 17, Ui.INK);
+    prompt.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+    root.addView(prompt);
+
+    ui.space(root, 6);
+    TextView stateTv = ui.text("读取卡号与有效期", 13, Ui.MUTED);
+    stateTv.setGravity(Gravity.CENTER);
+    root.addView(stateTv);
+
+    ui.space(root, 20);
+    Button cancel = ui.button("取消", sheet::dismiss, false);
+    root.addView(cancel, new LinearLayout.LayoutParams(-1, -2));
+
+    sheet.setContentView(root);
+    Window win = sheet.getWindow();
+    if (win != null) {
+      win.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+      win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+      win.setGravity(Gravity.BOTTOM);
+    }
+
+    AtomicBoolean reading = new AtomicBoolean(false);
+    AtomicBoolean closed = new AtomicBoolean(false);
+    long token = epoch;
+    Runnable finishSheet =
+        () -> {
+          closed.set(true);
+          stopNfcReader();
+        };
+    show(sheet, finishSheet);
+
+    Bundle extras = new Bundle();
+    extras.putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 250);
+    int flags =
+        NfcAdapter.FLAG_READER_NFC_A
+            | NfcAdapter.FLAG_READER_NFC_B
+            | NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK
+            | NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS;
+
+    try {
+      nfcReaderActive = true;
+      adapter.enableReaderMode(
+          activity(),
+          tag -> {
+            if (closed.get() || !reading.compareAndSet(false, true)) return;
+            runOnUiThread(
+                () -> {
+                  if (!closed.get() && live(token)) {
+                    stateTv.setTextColor(Ui.BLUE);
+                    stateTv.setText("正在读取…");
+                  }
+                });
+            IsoDep iso = IsoDep.get(tag);
+            if (iso == null) {
+              reading.set(false);
+              runOnUiThread(
+                  () -> {
+                    if (!closed.get() && live(token)) {
+                      stateTv.setTextColor(Ui.ALERT);
+                      stateTv.setText("不支持此卡片，请使用带闪付标志的芯片卡");
+                    }
+                  });
+              return;
+            }
+            try {
+              iso.connect();
+              iso.setTimeout(3000);
+              EmvNfcReader.CardData card = EmvNfcReader.read(iso);
+              runOnUiThread(
+                  () -> {
+                    if (closed.get() || !live(token)) return;
+                    closed.set(true);
+                    stopNfcReader();
+                    View decor = sheet.getWindow() != null ? sheet.getWindow().getDecorView() : null;
+                    if (decor != null) decor.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    sheet.dismiss();
+                    onCard.accept(card);
+                    status("已读取卡号" + (card.expiry.isEmpty() ? "" : "与有效期"));
+                  });
+            } catch (Exception e) {
+              reading.set(false);
+              String msg =
+                  e instanceof TagLostException
+                      ? "移开太快，请保持贴紧重试"
+                      : "未读取到卡信息，请调整贴卡位置重试";
+              runOnUiThread(
+                  () -> {
+                    if (!closed.get() && live(token)) {
+                      stateTv.setTextColor(Ui.ALERT);
+                      stateTv.setText(msg);
+                    }
+                  });
+            } finally {
+              try {
+                iso.close();
+              } catch (Exception ignored) {}
+            }
+          },
+          flags,
+          extras);
+    } catch (Exception e) {
+      stopNfcReader();
+      sheet.dismiss();
+      status("无法启用 NFC 读卡");
+    }
+  }
+
+  private String readUtf8TextFile(android.net.Uri uri, int maxBytes) throws Exception {
+    try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+      if (in == null) throw new IllegalArgumentException("无法打开文件");
+      java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+      byte[] buf = new byte[2048];
+      int total = 0;
+      int n;
+      while ((n = in.read(buf)) >= 0) {
+        total += n;
+        if (total > maxBytes) throw new IllegalArgumentException("文件过大（限 8KB）");
+        out.write(buf, 0, n);
+      }
+      String text = out.toString(java.nio.charset.StandardCharsets.UTF_8.name()).trim();
+      if (text.isEmpty()) throw new IllegalArgumentException("文件内容为空");
+      if (text.indexOf('\0') >= 0) throw new IllegalArgumentException("仅支持文本密钥文件");
+      return text;
+    }
+  }
+
   private void previewImport(List<OtpAccount> values) {
+    previewImport(values, Collections.emptyList(), Collections.emptyList());
+  }
+
+  private void previewImport(
+      List<OtpAccount> values, List<SecretEntry> extraSecrets, List<BankCard> extraCards) {
     if (vault == null) {
       destroy(values);
+      destroySecrets(extraSecrets);
+      destroyCards(extraCards);
       return;
     }
     destroy(preview);
     preview = values;
+    List<SecretEntry> incomingSecrets = new ArrayList<>();
+    for (SecretEntry s : extraSecrets) incomingSecrets.add(s.copy());
+    List<BankCard> incomingCards = new ArrayList<>();
+    for (BankCard c : extraCards) incomingCards.add(c.copy());
     ImportPlan plan = new ImportPlan(vault.accounts, values);
+    List<SecretEntry> newSecrets = filterNewSecrets(vault.secrets, incomingSecrets);
+    List<BankCard> newCards = filterNewCards(vault.cards, incomingCards);
+    if (plan.choices.isEmpty() && newSecrets.isEmpty() && newCards.isEmpty()) {
+      destroy(preview);
+      destroySecrets(incomingSecrets);
+      destroyCards(incomingCards);
+      status("这些账户、凭据和银行卡已经存在");
+      return;
+    }
     if (plan.choices.isEmpty()) {
       destroy(preview);
-      status("这些账户已经存在");
+      confirmMergeSecretsAndCards(incomingSecrets, newSecrets, incomingCards, newCards);
       return;
     }
     String[] labels = new String[plan.choices.size()];
@@ -1281,19 +2200,24 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
               + (a.issuer.isEmpty() ? "" : a.issuer + " · ")
               + a.name;
     }
+    StringBuilder titleSb = new StringBuilder("导入 ").append(labels.length).append(" 个账户");
+    if (!newSecrets.isEmpty()) titleSb.append("、").append(newSecrets.size()).append(" 条凭据");
+    if (!newCards.isEmpty()) titleSb.append("、").append(newCards.size()).append(" 张银行卡");
+    if (plan.duplicates > 0) titleSb.append(" · 自动去重");
     AlertDialog dialog =
         new AlertDialog.Builder(this)
-            .setTitle("导入 " + labels.length + " 个账户" + (plan.duplicates > 0 ? " · 自动去重" : ""))
+            .setTitle(titleSb.toString())
             .setMultiChoiceItems(labels, checked, (d, index, value) -> checked[index] = value)
             .setNegativeButton("取消", null)
             .setPositiveButton("确认导入", null)
             .create();
-    show(dialog);
-    dialog.setOnDismissListener(
-        d -> {
+    show(
+        dialog,
+        () -> {
           destroy(preview);
           preview = new ArrayList<>();
-          dialogs.remove(dialog);
+          destroySecrets(incomingSecrets);
+          destroyCards(incomingCards);
         });
     dialog
         .getButton(-1)
@@ -1313,28 +2237,133 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                     choice.existing.counter = choice.counter;
                   }
                 }
-              if (count == 0) return;
+              if (count == 0 && newSecrets.isEmpty() && newCards.isEmpty()) return;
               if (vault.accounts.size() + selected.size() > OtpImport.MAX_ACCOUNTS) {
                 for (Map.Entry<OtpAccount, Long> old : previous.entrySet())
                   old.getKey().counter = old.getValue();
                 status("最多保存 200 个账户");
                 return;
               }
+              if (vault.secrets.size() + newSecrets.size() > SecretEntry.MAX_ENTRIES) {
+                for (Map.Entry<OtpAccount, Long> old : previous.entrySet())
+                  old.getKey().counter = old.getValue();
+                status("最多保存 200 条凭据");
+                return;
+              }
+              if (vault.cards.size() + newCards.size() > BankCard.MAX_CARDS) {
+                for (Map.Entry<OtpAccount, Long> old : previous.entrySet())
+                  old.getKey().counter = old.getValue();
+                status("最多保存 100 张银行卡");
+                return;
+              }
               vault.accounts.addAll(selected);
+              vault.secrets.addAll(newSecrets);
+              vault.cards.addAll(newCards);
               try {
                 persist();
                 preview.removeAll(selected);
+                incomingSecrets.removeAll(newSecrets);
+                incomingCards.removeAll(newCards);
                 dialog.dismiss();
                 render();
                 retryBackup();
-                status("已导入 " + count + " 个账户");
+                status("已导入 " + count + " 个账户"
+                    + (newSecrets.isEmpty() ? "" : "、" + newSecrets.size() + " 条凭据")
+                    + (newCards.isEmpty() ? "" : "、" + newCards.size() + " 张银行卡"));
               } catch (Exception error) {
                 vault.accounts.removeAll(selected);
+                vault.secrets.removeAll(newSecrets);
+                vault.cards.removeAll(newCards);
                 for (Map.Entry<OtpAccount, Long> old : previous.entrySet())
                   old.getKey().counter = old.getValue();
                 status("保存失败，请重新解锁，或减少本次导入数量");
               }
             });
+  }
+
+  private static List<SecretEntry> filterNewSecrets(
+      List<SecretEntry> existing, List<SecretEntry> incoming) {
+    List<SecretEntry> result = new ArrayList<>();
+    for (SecretEntry candidate : incoming) {
+      boolean exists = false;
+      for (SecretEntry cur : existing) {
+        if (cur.id.equals(candidate.id) || cur.sameContent(candidate)) {
+          exists = true;
+          break;
+        }
+      }
+      if (!exists) result.add(candidate);
+    }
+    return result;
+  }
+
+  private static List<BankCard> filterNewCards(
+      List<BankCard> existing, List<BankCard> incoming) {
+    List<BankCard> result = new ArrayList<>();
+    for (BankCard candidate : incoming) {
+      boolean exists = false;
+      for (BankCard cur : existing) {
+        if (cur.id.equals(candidate.id) || cur.sameContent(candidate)) {
+          exists = true;
+          break;
+        }
+      }
+      if (!exists) result.add(candidate);
+    }
+    return result;
+  }
+
+  private void confirmMergeSecretsAndCards(
+      List<SecretEntry> secretPool,
+      List<SecretEntry> secretsToAdd,
+      List<BankCard> cardPool,
+      List<BankCard> cardsToAdd) {
+    StringBuilder title = new StringBuilder("合并");
+    if (!secretsToAdd.isEmpty()) title.append(" ").append(secretsToAdd.size()).append(" 条凭据");
+    if (!cardsToAdd.isEmpty()) {
+      if (!secretsToAdd.isEmpty()) title.append("与");
+      title.append(" ").append(cardsToAdd.size()).append(" 张银行卡");
+    }
+    title.append("？");
+    AlertDialog dialog =
+        new AlertDialog.Builder(this)
+            .setTitle(title.toString())
+            .setMessage("备份中的账户已存在，仅导入新增记录。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton(
+                "确认导入",
+                (d, w) -> {
+                  if (vault == null) return;
+                  if (vault.secrets.size() + secretsToAdd.size() > SecretEntry.MAX_ENTRIES) {
+                    status("最多保存 200 条凭据");
+                    return;
+                  }
+                  if (vault.cards.size() + cardsToAdd.size() > BankCard.MAX_CARDS) {
+                    status("最多保存 100 张银行卡");
+                    return;
+                  }
+                  vault.secrets.addAll(secretsToAdd);
+                  vault.cards.addAll(cardsToAdd);
+                  try {
+                    persist();
+                    secretPool.removeAll(secretsToAdd);
+                    cardPool.removeAll(cardsToAdd);
+                    render();
+                    retryBackup();
+                    status("已合并新增记录");
+                  } catch (Exception e) {
+                    vault.secrets.removeAll(secretsToAdd);
+                    vault.cards.removeAll(cardsToAdd);
+                    status("保存失败，请重新解锁后重试");
+                  }
+                })
+            .create();
+    show(
+        dialog,
+        () -> {
+          destroySecrets(secretPool);
+          destroyCards(cardPool);
+        });
   }
 
   private void editMenu(OtpAccount entry) {
@@ -1756,7 +2785,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                     try {
                       local.save(recovered);
                       vault = recovered;
-                      render();
+                      host.redraw();
                       retryBackup();
                       status("验证器已恢复");
                     } catch (Exception e) {
@@ -1766,8 +2795,12 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                   } else {
                     List<OtpAccount> accounts = new ArrayList<>(recovered.accounts);
                     recovered.accounts.clear();
+                    List<SecretEntry> secrets = new ArrayList<>(recovered.secrets);
+                    recovered.secrets.clear();
+                    List<BankCard> cards = new ArrayList<>(recovered.cards);
+                    recovered.cards.clear();
                     recovered.destroy();
-                    confirmRestore(profile, accounts, versionLabel);
+                    confirmRestore(profile, accounts, secrets, cards, versionLabel);
                   }
                 });
           } catch (Exception e) {
@@ -1789,56 +2822,91 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   }
 
   private void confirmRestore(
-      ServerProfile profile, List<OtpAccount> accounts, String versionLabel) {
+      ServerProfile profile,
+      List<OtpAccount> accounts,
+      List<SecretEntry> secrets,
+      List<BankCard> cards,
+      String versionLabel) {
     if (restoreDraft != null) destroy(restoreDraft);
+    if (restoreSecretsDraft != null) destroySecrets(restoreSecretsDraft);
+    if (restoreCardsDraft != null) destroyCards(restoreCardsDraft);
     restoreDraft = accounts;
+    restoreSecretsDraft = secrets;
+    restoreCardsDraft = cards;
     Vault current = vault;
+    String counts =
+        accounts.size()
+            + " 个账户"
+            + (secrets.isEmpty() ? "" : "、" + secrets.size() + " 条凭据")
+            + (cards.isEmpty() ? "" : "、" + cards.size() + " 张银行卡");
     AlertDialog dialog =
         new AlertDialog.Builder(this)
             .setTitle("恢复选中的版本？")
-            .setMessage(versionLabel + "\n" + accounts.size() + " 个账户。替换会移除本机上不在此版本的账户，并恢复该版本的顺序。")
+            .setMessage(versionLabel + "\n" + counts + "。替换会移除本机上不在此版本的记录，并恢复该版本的顺序。")
             .setNegativeButton("取消", null)
             .setNeutralButton(
                 "合并账户",
                 (d, w) -> {
-          if (vault != current || restoreDraft != accounts || !isBackupServer(profile)) return;
+                  if (vault != current || restoreDraft != accounts || !isBackupServer(profile))
+                    return;
                   List<OtpAccount> merged = new ArrayList<>(accounts);
                   accounts.clear();
-                  previewImport(merged);
+                  List<SecretEntry> mergedSecrets = new ArrayList<>(secrets);
+                  secrets.clear();
+                  List<BankCard> mergedCards = new ArrayList<>(cards);
+                  cards.clear();
+                  previewImport(merged, mergedSecrets, mergedCards);
                 })
             .setPositiveButton("替换本机账户", null)
             .create();
-    show(dialog);
-    dialog.setOnDismissListener(
-        d -> {
-          dialogs.remove(dialog);
+    show(
+        dialog,
+        () -> {
           destroy(accounts);
+          destroySecrets(secrets);
+          destroyCards(cards);
           if (restoreDraft == accounts) restoreDraft = null;
+          if (restoreSecretsDraft == secrets) restoreSecretsDraft = null;
+          if (restoreCardsDraft == cards) restoreCardsDraft = null;
         });
     dialog
         .getButton(AlertDialog.BUTTON_POSITIVE)
         .setOnClickListener(
             v -> {
-      if (vault != current || restoreDraft != accounts || busy) return;
-      if (!isBackupServer(profile)) {
-        dialog.dismiss();
-        status("服务器已切换，请重新选择备份版本");
-        return;
-      }
+              if (vault != current || restoreDraft != accounts || busy) return;
+              if (!isBackupServer(profile)) {
+                dialog.dismiss();
+                status("服务器已切换，请重新选择备份版本");
+                return;
+              }
               current.preserveHotpCounters(accounts);
               List<OtpAccount> previous = new ArrayList<>(current.accounts);
+              List<SecretEntry> previousSecrets = new ArrayList<>(current.secrets);
+              List<BankCard> previousCards = new ArrayList<>(current.cards);
               current.accounts.clear();
               current.accounts.addAll(accounts);
+              current.secrets.clear();
+              current.secrets.addAll(secrets);
+              current.cards.clear();
+              current.cards.addAll(cards);
               try {
                 persist();
               } catch (Exception error) {
                 current.accounts.clear();
                 current.accounts.addAll(previous);
+                current.secrets.clear();
+                current.secrets.addAll(previousSecrets);
+                current.cards.clear();
+                current.cards.addAll(previousCards);
                 status("恢复未保存，请重试");
                 return;
               }
               accounts.clear();
+              secrets.clear();
+              cards.clear();
               destroy(previous);
+              destroySecrets(previousSecrets);
+              destroyCards(previousCards);
               hotpCodes.clear();
               dialog.dismiss();
               render();
@@ -1890,7 +2958,142 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     render();
   }
 
+  private static String formatCopyFeedback(String label) {
+    String name = label == null ? "" : label.trim();
+    return name.isEmpty() ? "已复制" : "已复制 " + name;
+  }
+
   public void status(String message) {
-    Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    if (message == null || message.trim().isEmpty()) return;
+    if (isFinishing() || isDestroyed()) return;
+    View rawRoot = activity().findViewById(android.R.id.content);
+    if (!(rawRoot instanceof FrameLayout)) {
+      Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+      return;
+    }
+    FrameLayout root = (FrameLayout) rawRoot;
+    handler.removeCallbacks(hideFloatingNotice);
+    if (floatingNotice == null) {
+      floatingNotice = new LinearLayout(this);
+      floatingNotice.setOrientation(LinearLayout.HORIZONTAL);
+      floatingNotice.setGravity(Gravity.CENTER_VERTICAL);
+      android.graphics.drawable.GradientDrawable bg =
+          new android.graphics.drawable.GradientDrawable();
+      bg.setColor(0xfaf8f5ef);
+      bg.setCornerRadius(ui.dp(999));
+      bg.setStroke(Math.max(1, ui.dp(1)), 0xffdcd5ca);
+      floatingNotice.setBackground(bg);
+      floatingNotice.setPadding(ui.dp(13), ui.dp(7), ui.dp(15), ui.dp(7));
+      floatingNotice.setElevation(ui.dp(3));
+      floatingNotice.setClickable(false);
+      floatingNotice.setFocusable(false);
+
+      View dot = new View(this);
+      floatingNoticeDot = dot;
+      dot.setBackground(ui.flatBackground(Ui.BLUE, 999));
+      LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(ui.dp(6), ui.dp(6));
+      dp.setMarginEnd(ui.dp(8));
+      floatingNotice.addView(dot, dp);
+
+      floatingNoticeText = ui.text("", 12, Ui.INK);
+      floatingNoticeText.setTypeface(
+          Typeface.create("sans-serif-medium", Typeface.NORMAL));
+      floatingNoticeText.setMaxLines(2);
+      floatingNoticeText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+      floatingNotice.addView(floatingNoticeText);
+    }
+
+    boolean warn =
+        message.contains("失败")
+            || message.contains("无法")
+            || message.contains("请先")
+            || message.contains("最多")
+            || message.contains("不正确")
+            || message.contains("已满")
+            || message.contains("未开启")
+            || message.contains("不支持")
+            || message.contains("未读取")
+            || message.contains("未保存");
+    if (floatingNoticeDot != null) {
+      floatingNoticeDot.setBackground(ui.flatBackground(warn ? Ui.ALERT : Ui.BLUE, 999));
+    }
+    int maxW = Math.max(ui.dp(180), getResources().getDisplayMetrics().widthPixels - ui.dp(40));
+    floatingNoticeText.setTextColor(warn ? Ui.ALERT : Ui.INK);
+    floatingNoticeText.setMaxWidth(maxW - ui.dp(44));
+    floatingNoticeText.setText(message);
+    floatingNotice.setContentDescription(message);
+
+    if (floatingNotice.getParent() instanceof ViewGroup && floatingNotice.getParent() != root) {
+      ((ViewGroup) floatingNotice.getParent()).removeView(floatingNotice);
+    }
+    FrameLayout.LayoutParams lp =
+        floatingNotice.getLayoutParams() instanceof FrameLayout.LayoutParams
+            ? (FrameLayout.LayoutParams) floatingNotice.getLayoutParams()
+            : new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+    lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+    lp.topMargin = resolveFloatingTopOffset(root);
+    if (floatingNotice.getParent() == null) root.addView(floatingNotice, lp);
+    else floatingNotice.setLayoutParams(lp);
+
+    floatingNotice.post(
+        () -> {
+          if (floatingNotice == null || floatingNotice.getParent() != root) return;
+          int adjusted = resolveFloatingTopOffset(root);
+          FrameLayout.LayoutParams curLp =
+              (FrameLayout.LayoutParams) floatingNotice.getLayoutParams();
+          if (curLp.topMargin != adjusted) {
+            curLp.topMargin = adjusted;
+            floatingNotice.setLayoutParams(curLp);
+          }
+        });
+
+    floatingNotice.animate().cancel();
+    floatingNotice.setVisibility(View.VISIBLE);
+    floatingNotice.setAlpha(0f);
+    floatingNotice.setTranslationY(-ui.dp(10));
+    floatingNotice
+        .animate()
+        .alpha(1f)
+        .translationY(0f)
+        .setDuration(180)
+        .setInterpolator(new android.view.animation.DecelerateInterpolator())
+        .start();
+    floatingNotice.announceForAccessibility(message);
+    handler.postDelayed(hideFloatingNotice, 2200);
+  }
+
+  private int resolveFloatingTopOffset(FrameLayout root) {
+    View anchor = null;
+    for (ViewParent p = content != null ? content.getParent() : null;
+        p instanceof View;
+        p = p.getParent()) {
+      if (p instanceof ScrollView) {
+        anchor = (View) p;
+        break;
+      }
+    }
+    if (anchor != null && anchor.isAttachedToWindow()) {
+      int[] rootLoc = new int[2];
+      int[] anchorLoc = new int[2];
+      root.getLocationInWindow(rootLoc);
+      anchor.getLocationInWindow(anchorLoc);
+      int rel = anchorLoc[1] - rootLoc[1];
+      if (rel > 0) return rel + ui.dp(6);
+    }
+    return ui.dp(72);
+  }
+
+  private void dismissFloatingNotice() {
+    handler.removeCallbacks(hideFloatingNotice);
+    if (floatingNotice == null) return;
+    floatingNotice.animate().cancel();
+    if (floatingNotice.getVisibility() != View.VISIBLE) return;
+    View pill = floatingNotice;
+    pill.animate()
+        .alpha(0f)
+        .translationY(-ui.dp(8))
+        .setDuration(150)
+        .withEndAction(() -> pill.setVisibility(View.GONE))
+        .start();
   }
 }
