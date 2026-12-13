@@ -436,6 +436,30 @@ public final class SmokeTest extends Instrumentation {
         screen
           .account()
           .verified(new ServerApi(configured).request("/session", "GET", null));
+        int altPort = configured.port == 10022 ? 10023 : 10022;
+        ServerProfile movedPort = new ServerProfile(
+          configured.id,
+          configured.name,
+          configured.host,
+          altPort,
+          configured.user,
+          configured.knownHost
+        );
+        runOnMainSync(() -> screen.configure(movedPort));
+        check(
+          screen.api().profile.port == altPort &&
+          screen.api().profile.sameServer(configured) &&
+          screen.account().isVerified() &&
+          store.entries().size() == 1 &&
+          store.entries().get(0).pending != null,
+          "Changing only the SSH port on the same server must preserve offline records and device authorization"
+        );
+        runOnMainSync(() -> screen.configure(configured));
+        check(
+          screen.api().profile.port == configured.port &&
+          screen.account().isVerified(),
+          "Restoring the original SSH port must preserve device authorization"
+        );
         runOnMainSync(() -> {
           screen.setAutomaticSync(false);
           screen.autoSync();

@@ -241,17 +241,19 @@ public final class MainActivity extends Activity implements ThoughtsHost {
     try {
       if (
         api.profile != null &&
-        !profile.sameEndpoint(api.profile) &&
+        !profile.sameServer(api.profile) &&
         (!store.entries().isEmpty() ||
           !getSharedPreferences("draft", 0).getString("content", "").isEmpty())
       ) {
         status("更换服务器前，请先同步或导出，并在设置中清除本机记录。");
         return;
       }
-      boolean sameIdentity =
+      boolean sameServer =
         api.profile != null &&
-        profile.sameEndpoint(api.profile) &&
-        profile.knownHost.equals(api.profile.knownHost);
+        profile.sameServer(api.profile);
+      boolean sameIdentity =
+        sameServer &&
+        profile.port == api.profile.port;
       profile.save(this);
       if (sameIdentity) {
         api = new ServerApi(profile);
@@ -263,10 +265,12 @@ public final class MainActivity extends Activity implements ThoughtsHost {
         app.thoughts.mobile.modules.server.PortForwardService.snapshot();
       if ("active".equals(forward.phase) || "connecting".equals(forward.phase))
         app.thoughts.mobile.modules.server.PortForwardService.stop(this);
-      account.clear();
+      if (!sameServer) account.clear();
       api = new ServerApi(profile);
-      FinanceReminder.changedServer(this);
-      getSharedPreferences("server_status", 0).edit().clear().commit();
+      if (!sameServer) {
+        FinanceReminder.changedServer(this);
+        getSharedPreferences("server_status", 0).edit().clear().commit();
+      }
       features.put("server", new ServerFeature(this));
       status("服务器配置已保存");
       redraw();

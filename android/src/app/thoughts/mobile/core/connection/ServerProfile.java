@@ -73,6 +73,16 @@ public final class ServerProfile {
     );
   }
 
+  public boolean sameServer(ServerProfile other) {
+    return (
+      other != null &&
+      host.equalsIgnoreCase(other.host) &&
+      user.equals(other.user) &&
+      !knownHost.isEmpty() &&
+      knownHost.equals(other.knownHost)
+    );
+  }
+
   public ServerProfile trusted(String key) {
     return new ServerProfile(id, name, host, port, user, key);
   }
