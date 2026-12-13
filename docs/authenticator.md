@@ -23,7 +23,7 @@
 
 验证码、恢复凭据、银行卡和证件窗口启用 `FLAG_SECURE`，禁止自动填充和视图状态保存；复制的敏感内容均标记为 `EXTRA_IS_SENSITIVE`。
 
-卡包统一收纳银行卡（含 EMV NFC 读取）与身份证件（身份证、护照、港澳台通行证、驾驶证等）。证件结构化信息随 `Vault` 加密保存；正反面/资料页扫描件在本机经透视裁剪与增强后，每张附件生成独立 256 位随机密钥在端侧以 `AES-256-GCM` 加密保存至 `noBackupFilesDir/authenticator/media/`，并按密文 SHA-256 经受限二进制通道同步到服务端 `authenticator_media`，服务端不持有明文图像或附件密钥。分享证件时在本机动态合成防盗水印临时副本，并在离开或锁定时清除临时缓存。支持离线解析 ICAO 9303（TD3 / TD1）MRZ 机读码自动填入证件信息。
+卡包统一收纳银行卡（含 EMV NFC 读取）与身份证件（优先适配中国居民身份证、中国护照、港澳台通行证、驾驶证、社保卡/其他）。证件结构化信息随 `Vault` 加密保存；正反面/资料页扫描件在本机经传统矩形框裁剪（支持四边/四角调整、旋转、黑白增强与一键重置）后，每张附件生成独立 256 位随机密钥在端侧以 `AES-256-GCM` 加密保存至 `noBackupFilesDir/authenticator/media/`，并按密文 SHA-256 经受限二进制通道同步到服务端 `authenticator_media`，服务端不持有明文图像或附件密钥。分享证件时在本机动态合成防盗水印临时副本，并在离开或锁定时清除临时缓存。扫描导入或点击「识别」时支持通过自托管服务器受限二进制通道调用 ECS 本地 `RapidOCR`（纯内存推理，不落盘图片），优先识别中国政府签发证件字段及 ICAO 9303（TD3 / TD1）MRZ 机读码并智能合并到表单（同时端侧仍支持离线解析手动粘贴的 MRZ 机读码）。
 
 服务器只保存加密信封，没有账户名、OTP 密钥或口令。口令由用户设置（12–256 个字符），使用 PBKDF2-HMAC-SHA256 / 600,000 次 / 随机 16 字节盐派生 256 位密钥。每份备份使用独立随机 12 字节 nonce、AES-256-GCM、128 位认证标签，版本/KDF/盐绑定为附加认证数据。本地派生密钥也在 Keystore 加密文件内，口令本身不保存。
 
@@ -49,6 +49,7 @@
 | `authenticator.read` | POST | `/authenticator/media/missing` | 批量检查尚未上传的加密扫描件 SHA-256 |
 | `authenticator.write` | `myserver-transfer-v1` | `vault-media-upload` | 分块上传端到端加密的证件扫描密文块 |
 | `authenticator.read` | `myserver-transfer-v1` | `vault-media-download` | 按 SHA-256 下载端到端加密的证件扫描密文块 |
+| `authenticator.write` | `myserver-transfer-v1` | `vault-doc-ocr` | 内存 OCR 识别证件扫描图并返回结构化字段 JSON（不保存图片） |
 
 版本历史每次最多返回 50 行。可用 `kind=all|automatic|snapshot` 筛选类型，也可用带时区的 ISO 8601 `from`（包含）和 `until`（不含）筛选日期。将响应中的 `next` 原样编码为下一次请求的 `before` 参数可继续向前浏览。设置保留上限时，同时提交 `automatic` 和 `snapshots`，每个字段接受正整数或表示不限的 `null`。
 

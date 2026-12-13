@@ -170,36 +170,29 @@ final class DocImageProcessor {
     return cm;
   }
 
-  static EncodedScan warpEnhanceEncode(
-      Bitmap src, float[] normQuad8, int rotationTurns, int enhanceMode) {
+  static EncodedScan cropEnhanceEncode(
+      Bitmap src, RectF normRect, int rotationTurns, int enhanceMode) {
     Bitmap rotated = rotateQuarter(src, rotationTurns);
-    boolean recyleRotated = rotated != src;
+    boolean recycleRotated = rotated != src;
     Bitmap output = null;
     try {
       int sw = rotated.getWidth();
       int sh = rotated.getHeight();
-      float[] srcPts = new float[8];
-      for (int i = 0; i < 4; i++) {
-        srcPts[i * 2] = Math.max(0f, Math.min(1f, normQuad8[i * 2])) * sw;
-        srcPts[i * 2 + 1] = Math.max(0f, Math.min(1f, normQuad8[i * 2 + 1])) * sh;
-      }
-      double topW = Math.hypot(srcPts[2] - srcPts[0], srcPts[3] - srcPts[1]);
-      double botW = Math.hypot(srcPts[4] - srcPts[6], srcPts[5] - srcPts[7]);
-      double leftH = Math.hypot(srcPts[6] - srcPts[0], srcPts[7] - srcPts[1]);
-      double rightH = Math.hypot(srcPts[4] - srcPts[2], srcPts[5] - srcPts[3]);
-      int outW = Math.max(64, (int) Math.round(Math.max(topW, botW)));
-      int outH = Math.max(64, (int) Math.round(Math.max(leftH, rightH)));
+      float l = Math.max(0f, Math.min(1f, normRect.left));
+      float t = Math.max(0f, Math.min(1f, normRect.top));
+      float r = Math.max(l + 0.02f, Math.min(1f, normRect.right));
+      float b = Math.max(t + 0.02f, Math.min(1f, normRect.bottom));
+      int sx = Math.max(0, Math.min(sw - 1, Math.round(l * sw)));
+      int sy = Math.max(0, Math.min(sh - 1, Math.round(t * sh)));
+      int cw = Math.max(16, Math.min(sw - sx, Math.round((r - l) * sw)));
+      int ch = Math.max(16, Math.min(sh - sy, Math.round((b - t) * sh)));
+
+      int outW = cw, outH = ch;
       int maxOut = 1600;
       if (Math.max(outW, outH) > maxOut) {
         float scale = maxOut / (float) Math.max(outW, outH);
-        outW = Math.max(64, Math.round(outW * scale));
-        outH = Math.max(64, Math.round(outH * scale));
-      }
-      float[] dstPts = new float[] {0, 0, outW, 0, outW, outH, 0, outH};
-      Matrix poly = new Matrix();
-      if (!poly.setPolyToPoly(srcPts, 0, dstPts, 0, 4)) {
-        poly.reset();
-        poly.setScale(outW / (float) sw, outH / (float) sh);
+        outW = Math.max(32, Math.round(outW * scale));
+        outH = Math.max(32, Math.round(outH * scale));
       }
 
       output = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
@@ -208,13 +201,13 @@ final class DocImageProcessor {
       if (enhanceMode != ENHANCE_ORIGINAL) {
         paint.setColorFilter(new ColorMatrixColorFilter(enhanceColorMatrix(enhanceMode)));
       }
-      canvas.drawBitmap(rotated, poly, paint);
+      canvas.drawBitmap(rotated, new Rect(sx, sy, sx + cw, sy + ch), new Rect(0, 0, outW, outH), paint);
 
       ByteArrayOutputStream jpegOut = new ByteArrayOutputStream();
       output.compress(Bitmap.CompressFormat.JPEG, 88, jpegOut);
       return new EncodedScan(jpegOut.toByteArray(), outW, outH);
     } finally {
-      if (recyleRotated) rotated.recycle();
+      if (recycleRotated) rotated.recycle();
       if (output != null) output.recycle();
     }
   }

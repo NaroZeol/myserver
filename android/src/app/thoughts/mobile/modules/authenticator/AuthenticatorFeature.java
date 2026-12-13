@@ -5,6 +5,7 @@ import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.nfc.NfcAdapter;
 import android.nfc.TagLostException;
@@ -21,6 +22,7 @@ import app.thoughts.mobile.core.connection.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.json.*;
 
@@ -605,9 +607,15 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
       unlock(() -> readImages(uris));
     } else if (request == DOC_PHOTO) {
       pickingDocMedia = false;
-      if (result == Activity.RESULT_OK && data != null && data.getData() != null) {
-        pendingImportUri = data.getData();
-        pendingImportFile = null;
+      if (result == Activity.RESULT_OK && data != null) {
+        android.net.Uri uri = data.getData();
+        if (uri == null && data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+          uri = data.getClipData().getItemAt(0).getUri();
+        }
+        if (uri != null) {
+          pendingImportUri = uri;
+          pendingImportFile = null;
+        }
       }
     } else if (request == DOC_CAMERA) {
       pickingDocMedia = false;
@@ -2034,34 +2042,67 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
 
               public void pickDocScan() {
                 pickingDocMedia = true;
-                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                intent.setType("image/*");
+                Intent gallery =
+                    new Intent(Intent.ACTION_PICK)
+                        .setDataAndType(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 try {
-                  startActivityForResult(intent, DOC_PHOTO);
+                  startActivityForResult(gallery, DOC_PHOTO);
+                  return;
+                } catch (ActivityNotFoundException ignored) {
+                } catch (Exception ignored) {
+                }
+                Intent getContent =
+                    new Intent(Intent.ACTION_GET_CONTENT)
+                        .setType("image/*")
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                try {
+                  startActivityForResult(getContent, DOC_PHOTO);
+                  return;
+                } catch (ActivityNotFoundException ignored) {
+                } catch (Exception ignored) {
+                }
+                Intent openDoc =
+                    new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("image/*");
+                try {
+                  startActivityForResult(openDoc, DOC_PHOTO);
                 } catch (Exception e) {
                   pickingDocMedia = false;
-                  status("无法打开图片选择器");
+                  status("无法打开系统相册");
                 }
+              }
+
+              public boolean canAutoRecognizeDoc() {
+                return serverProfile() != null && account().can("authenticator.write");
               }
 
               public void saveCroppedScan(
                   Bitmap source,
-                  float[] normQuad,
+                  RectF normRect,
                   int rotationTurns,
                   int enhanceMode,
                   String label,
-                  Consumer<IdDocument.ScanAttachment> onSaved) {
+                  boolean autoRecognize,
+                  BiConsumer<IdDocument.ScanAttachment, JSONObject> onSaved) {
                 long token = epoch;
+                ServerProfile profile = serverProfile();
+                boolean allowOcr =
+                    autoRecognize && profile != null && account().can("authenticator.write");
                 io.execute(
                     () -> {
                       IdDocument.ScanAttachment att = null;
+                      JSONObject recognized = null;
                       String err = null;
+                      String ocrErr = null;
                       byte[] jpeg = null;
                       try {
                         DocImageProcessor.EncodedScan encoded =
-                            DocImageProcessor.warpEnhanceEncode(
-                                source, normQuad, rotationTurns, enhanceMode);
+                            DocImageProcessor.cropEnhanceEncode(
+                                source, normRect, rotationTurns, enhanceMode);
                         jpeg = encoded.jpeg;
                         att =
                             VaultMediaStore.saveEncrypted(
@@ -2070,13 +2111,22 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                                 label,
                                 encoded.width,
                                 encoded.height);
+                        if (allowOcr && att != null && jpeg != null && jpeg.length > 0) {
+                          try (VaultMediaTransfer xfer = new VaultMediaTransfer(profile)) {
+                            recognized = xfer.recognizeDocument(jpeg);
+                          } catch (Exception ocrEx) {
+                            ocrErr = ocrEx.getMessage();
+                          }
+                        }
                       } catch (Exception e) {
                         err = e.getMessage();
                       } finally {
                         if (jpeg != null) Arrays.fill(jpeg, (byte) 0);
                       }
                       IdDocument.ScanAttachment result = att;
+                      JSONObject parsed = recognized;
                       String errorMsg = err;
+                      String ocrErrorMsg = ocrErr;
                       runOnUiThread(
                           () -> {
                             if (token != epoch || isFinishing() || isDestroyed()) {
@@ -2085,8 +2135,61 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                             }
                             if (result == null) {
                               status(errorMsg == null ? "扫描件保存失败" : errorMsg);
+                            } else if (allowOcr && parsed == null) {
+                              status(
+                                  ocrErrorMsg == null || ocrErrorMsg.isEmpty()
+                                      ? "扫描件已保存，自动识别未完成"
+                                      : "扫描件已保存，识别失败：" + ocrErrorMsg);
                             }
-                            onSaved.accept(result);
+                            onSaved.accept(result, parsed);
+                          });
+                    });
+              }
+
+              public void recognizeExistingScan(
+                  IdDocument.ScanAttachment scan, Consumer<JSONObject> onParsed) {
+                if (scan == null) {
+                  onParsed.accept(null);
+                  return;
+                }
+                final IdDocument.ScanAttachment att = scan.copy();
+                final ServerProfile profile = serverProfile();
+                if (profile == null || !account().can("authenticator.write")) {
+                  att.destroy();
+                  status("未连接具备写入权限的服务器，无法识别");
+                  onParsed.accept(null);
+                  return;
+                }
+                long token = epoch;
+                io.execute(
+                    () -> {
+                      JSONObject recognized = null;
+                      String err = null;
+                      byte[] jpeg = null;
+                      try {
+                        ensureScanCached(profile, att);
+                        jpeg = VaultMediaStore.decryptBytes(AuthenticatorFeature.this, att);
+                        try (VaultMediaTransfer xfer = new VaultMediaTransfer(profile)) {
+                          recognized = xfer.recognizeDocument(jpeg);
+                        }
+                      } catch (Exception e) {
+                        err = e.getMessage();
+                      } finally {
+                        if (jpeg != null) Arrays.fill(jpeg, (byte) 0);
+                        att.destroy();
+                      }
+                      JSONObject parsed = recognized;
+                      String errorMsg = err;
+                      runOnUiThread(
+                          () -> {
+                            if (token != epoch || isFinishing() || isDestroyed()) return;
+                            if (parsed == null) {
+                              status(
+                                  errorMsg == null || errorMsg.isEmpty()
+                                      ? "证件识别失败"
+                                      : "证件识别失败：" + errorMsg);
+                            }
+                            onParsed.accept(parsed);
                           });
                     });
               }

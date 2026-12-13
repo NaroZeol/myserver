@@ -422,10 +422,21 @@ public final class AuthenticatorUiChecks extends Instrumentation {
       // Verify encrypted scan media encryption, warp/crop, and watermark export roundtrip.
       Bitmap testPhoto = Bitmap.createBitmap(160, 100, Bitmap.Config.ARGB_8888);
       testPhoto.eraseColor(0xFF336699);
+      DocCropView cropView = new DocCropView(getTargetContext());
+      cropView.setBitmap(testPhoto);
+      cropView.rotate90();
+      check(cropView.rotationTurns() == 1, "crop view rotate turns updated");
+      cropView.resetAll();
+      android.graphics.RectF resetRect = cropView.normalizedRect();
+      check(
+          cropView.rotationTurns() == 0
+              && Math.abs(resetRect.left - 0.06f) < 0.01f
+              && Math.abs(resetRect.right - 0.94f) < 0.01f,
+          "crop view reset restores default rect and rotation");
       DocImageProcessor.EncodedScan encodedScan =
-          DocImageProcessor.warpEnhanceEncode(
+          DocImageProcessor.cropEnhanceEncode(
               testPhoto,
-              new float[] {0.05f, 0.05f, 0.95f, 0.05f, 0.95f, 0.95f, 0.05f, 0.95f},
+              new android.graphics.RectF(0.05f, 0.05f, 0.95f, 0.95f),
               0,
               DocImageProcessor.ENHANCE_BRIGHT);
       testPhoto.recycle();

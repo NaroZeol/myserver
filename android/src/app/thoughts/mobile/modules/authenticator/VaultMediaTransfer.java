@@ -105,6 +105,28 @@ final class VaultMediaTransfer implements AutoCloseable {
     return out.toByteArray();
   }
 
+  JSONObject recognizeDocument(byte[] jpegBytes) throws Exception {
+    ChannelExec channel = channel();
+    try {
+      channel.setInputStream(null);
+      OutputStream out = channel.getOutputStream();
+      InputStream in = channel.getInputStream();
+      channel.connect(10000);
+      writeHeader(
+          out, new JSONObject().put("op", "vault-doc-ocr").put("length", jpegBytes.length));
+      JSONObject ready = body(readHeader(in));
+      if (ready.getInt("offset") != 0) throw new IOException("识别传输状态异常");
+      out.write(jpegBytes);
+      out.flush();
+      JSONObject reply = body(readHeader(in));
+      return reply.getJSONObject("parsed");
+    } catch (JSchException e) {
+      throw SshConnection.failure(e, false);
+    } finally {
+      channel.disconnect();
+    }
+  }
+
   private static void writeHeader(OutputStream out, JSONObject value) throws IOException {
     out.write((value.toString() + "\n").getBytes(StandardCharsets.UTF_8));
     out.flush();

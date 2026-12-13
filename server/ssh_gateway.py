@@ -67,9 +67,9 @@ def process_transfer(device_id, source, output):
             if op == 'update-download':
                 from updates import transfer, transfer_header
                 required = 'system.read'
-            elif op in ('vault-media-upload', 'vault-media-download'):
+            elif op in ('vault-media-upload', 'vault-media-download', 'vault-doc-ocr'):
                 from modules.authenticator.service import transfer, transfer_header
-                required = 'authenticator.write' if op == 'vault-media-upload' else 'authenticator.read'
+                required = 'authenticator.read' if op == 'vault-media-download' else 'authenticator.write'
             else:
                 from modules.inbox.service import transfer, transfer_header
                 required = 'inbox.write' if op == 'upload' else 'inbox.read'

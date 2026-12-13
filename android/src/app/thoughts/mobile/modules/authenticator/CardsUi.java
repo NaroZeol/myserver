@@ -57,13 +57,19 @@ final class CardsUi {
 
     void pickDocScan();
 
+    boolean canAutoRecognizeDoc();
+
     void saveCroppedScan(
         Bitmap source,
-        float[] normQuad,
+        RectF normRect,
         int rotationTurns,
         int enhanceMode,
         String label,
-        Consumer<IdDocument.ScanAttachment> onSaved);
+        boolean autoRecognize,
+        java.util.function.BiConsumer<IdDocument.ScanAttachment, org.json.JSONObject> onSaved);
+
+    void recognizeExistingScan(
+        IdDocument.ScanAttachment scan, Consumer<org.json.JSONObject> onParsed);
 
     void loadScanBitmap(IdDocument.ScanAttachment scan, int maxEdge, Consumer<Bitmap> onBitmap);
 

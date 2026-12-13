@@ -36,8 +36,8 @@ final class DocWalletUi {
   static final class DocDraft {
     String targetId;
     String kind = IdDocument.KIND_ID_CARD;
-    String title = "身份证";
-    String autoTitle = "身份证";
+    String title = "居民身份证";
+    String autoTitle = "居民身份证";
     String holder = "";
     String holderEn = "";
     String number = "";
@@ -90,8 +90,9 @@ final class DocWalletUi {
   DocDraft draft;
   private boolean clearingViews;
   private View activeCardFace;
-  private EditText activeTitleInput, activeNumberInput, activeHolderEnInput, activeBirthInput, activeExpiryInput, activeAuthorityInput;
-  private LinearLayout activeKindPills, activeScanGrid, activeMrzRow;
+  private EditText activeTitleInput, activeNumberInput, activeHolderInput, activeHolderEnInput, activeBirthInput, activeIssuedInput, activeExpiryInput, activeAuthorityInput;
+  private LinearLayout activeKindPills, activeScanGrid, activeMrzRow, activeExtrasCard;
+  private TextView activeAddExtraBtn;
 
   DocWalletUi(
       CardsUi.Host host,
@@ -118,13 +119,17 @@ final class DocWalletUi {
       activeCardFace = null;
       activeTitleInput = null;
       activeNumberInput = null;
+      activeHolderInput = null;
       activeHolderEnInput = null;
       activeBirthInput = null;
+      activeIssuedInput = null;
       activeExpiryInput = null;
       activeAuthorityInput = null;
       activeKindPills = null;
       activeScanGrid = null;
       activeMrzRow = null;
+      activeExtrasCard = null;
+      activeAddExtraBtn = null;
     } finally {
       clearingViews = false;
     }
@@ -546,6 +551,7 @@ final class DocWalletUi {
 
     EditText holderEt = bareInput("持证人姓名", 14);
     holderEt.setText(draft.holder);
+    activeHolderInput = holderEt;
 
     EditText holderEnEt = bareInput("英文 / 拼音（如 ZHANG SAN）", 14);
     holderEnEt.setText(draft.holderEn);
@@ -564,6 +570,7 @@ final class DocWalletUi {
     EditText issuedEt = bareInput("YYYY-MM-DD（选填）", 14);
     issuedEt.setTypeface(Typeface.MONOSPACE);
     issuedEt.setText(draft.issued);
+    activeIssuedInput = issuedEt;
 
     EditText authEt = bareInput("签发机关 / 签发地 / 国籍", 14);
     authEt.setText(draft.authority);
@@ -637,8 +644,10 @@ final class DocWalletUi {
     LinearLayout.LayoutParams ecp = new LinearLayout.LayoutParams(-1, -2);
     ecp.bottomMargin = ui.dp(12);
     container.addView(extrasCard, ecp);
+    activeExtrasCard = extrasCard;
 
     TextView addExtraBtn = ui.text("＋ 添加补充字段", 13, Ui.BLUE);
+    activeAddExtraBtn = addExtraBtn;
     addExtraBtn.setTypeface(null, Typeface.BOLD);
     addExtraBtn.setGravity(Gravity.CENTER);
     addExtraBtn.setMinHeight(ui.dp(44));
@@ -758,6 +767,22 @@ final class DocWalletUi {
       meta.setOnClickListener(v -> renameScanLabel(idx));
       row.addView(meta, new LinearLayout.LayoutParams(0, -2, 1));
 
+      if (host.canAutoRecognizeDoc()) {
+        TextView ocrBtn = chipButton("识别", Ui.BLUE, 0x169b5a43);
+        ocrBtn.setOnClickListener(
+            v -> {
+              host.status("正在识别证件信息...");
+              host.recognizeExistingScan(
+                  scan,
+                  parsed -> {
+                    if (parsed != null) applyRecognizedFields(parsed);
+                  });
+            });
+        LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(-2, -2);
+        op.setMarginEnd(ui.dp(6));
+        row.addView(ocrBtn, op);
+      }
+
       TextView rm = ui.text("×", 18, Ui.MUTED);
       rm.setGravity(Gravity.CENTER);
       rm.setOnClickListener(
@@ -840,7 +865,7 @@ final class DocWalletUi {
     cancelBtn.setOnClickListener(v -> dialog.dismiss());
     topBar.addView(cancelBtn);
 
-    TextView titleTv = ui.text("拖动四角裁剪拉正", 15, 0xffffffff);
+    TextView titleTv = ui.text("裁剪扫描件", 15, 0xffffffff);
     titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
     titleTv.setGravity(Gravity.CENTER);
     topBar.addView(titleTv, new LinearLayout.LayoutParams(0, -2, 1));
@@ -855,7 +880,7 @@ final class DocWalletUi {
     cropView.setBitmap(sourceBitmap);
     root.addView(cropView, new LinearLayout.LayoutParams(-1, 0, 1));
 
-    // Bottom tools: Label selector + Rotate + Enhance modes
+    // Bottom tools: Label selector + Rotate + Reset + Enhance modes + OCR toggle
     LinearLayout bottom = new LinearLayout(ctx);
     bottom.setOrientation(LinearLayout.VERTICAL);
     bottom.setBackgroundColor(0xff1a1d24);
@@ -890,17 +915,30 @@ final class DocWalletUi {
     bottom.addView(labelScroll);
     ui.space(bottom, 10);
 
+    HorizontalScrollView toolsScroll = new HorizontalScrollView(ctx);
+    toolsScroll.setHorizontalScrollBarEnabled(false);
     LinearLayout tools = new LinearLayout(ctx);
     tools.setGravity(Gravity.CENTER_VERTICAL);
 
     TextView rotBtn = chipButton("旋转 90°", 0xffffffff, 0x24ffffff);
     rotBtn.setOnClickListener(v -> cropView.rotate90());
     LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
-    rp.setMarginEnd(ui.dp(8));
+    rp.setMarginEnd(ui.dp(6));
     tools.addView(rotBtn, rp);
 
     String[] modeNames = {"原图", "增亮", "黑白扫描"};
     Runnable[] syncModes = new Runnable[1];
+
+    TextView resetBtn = chipButton("重置", 0xffffffff, 0x24ffffff);
+    resetBtn.setOnClickListener(
+        v -> {
+          cropView.resetAll();
+          syncModes[0].run();
+        });
+    LinearLayout.LayoutParams rbp = new LinearLayout.LayoutParams(-2, -2);
+    rbp.setMarginEnd(ui.dp(8));
+    tools.addView(resetBtn, rbp);
+
     LinearLayout modeBox = new LinearLayout(ctx);
     syncModes[0] =
         () -> {
@@ -922,7 +960,31 @@ final class DocWalletUi {
         };
     syncModes[0].run();
     tools.addView(modeBox);
-    bottom.addView(tools);
+    toolsScroll.addView(tools);
+    bottom.addView(toolsScroll);
+
+    final boolean[] autoOcr = {host.canAutoRecognizeDoc()};
+    if (host.canAutoRecognizeDoc()) {
+      ui.space(bottom, 10);
+      LinearLayout ocrRow = new LinearLayout(ctx);
+      ocrRow.setGravity(Gravity.CENTER_VERTICAL);
+      TextView ocrToggle = chipButton("", 0xffffffff, 0x24ffffff);
+      Runnable syncOcr =
+          () -> {
+            ocrToggle.setText((autoOcr[0] ? "✓ " : "") + "保存时自动识别证件信息（ECS OCR）");
+            ocrToggle.setTextColor(autoOcr[0] ? 0xff14161a : 0xd8ffffff);
+            ocrToggle.setBackground(
+                ui.flatBackground(autoOcr[0] ? 0xff7ee0b4 : 0x24ffffff, 999));
+          };
+      syncOcr.run();
+      ocrToggle.setOnClickListener(
+          v -> {
+            autoOcr[0] = !autoOcr[0];
+            syncOcr.run();
+          });
+      ocrRow.addView(ocrToggle);
+      bottom.addView(ocrRow);
+    }
 
     root.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
     dialog.setContentView(root);
@@ -932,23 +994,25 @@ final class DocWalletUi {
         v -> {
           if (saving[0]) return;
           saving[0] = true;
-          saveBtn.setText("加密保存中...");
-          float[] quad = cropView.normalizedCorners();
+          saveBtn.setText(autoOcr[0] ? "加密并识别中..." : "加密保存中...");
+          RectF rect = cropView.normalizedRect();
           int turns = cropView.rotationTurns();
           int mode = cropView.enhanceMode();
           String lbl = chosenLabel[0];
           host.saveCroppedScan(
               sourceBitmap,
-              quad,
+              rect,
               turns,
               mode,
               lbl,
-              att -> {
+              autoOcr[0],
+              (att, parsed) -> {
                 if (att != null && draft != null) {
                   draft.scans.add(att);
                   draft.dirty = true;
                   rebuildScanGrid();
-                  refreshPreview();
+                  if (parsed != null) applyRecognizedFields(parsed);
+                  else refreshPreview();
                 }
                 dialog.dismiss();
               });
@@ -960,6 +1024,111 @@ final class DocWalletUi {
           if (!sourceBitmap.isRecycled()) sourceBitmap.recycle();
         });
     host.showDialog(dialog, null);
+  }
+
+  private void applyRecognizedFields(org.json.JSONObject parsed) {
+    if (draft == null || parsed == null) return;
+    String recKind = IdDocument.normalizeKind(parsed.optString("kind", draft.kind));
+    String recTitle = parsed.optString("title", "").trim();
+    if (draft.targetId == null
+        && draft.number.trim().isEmpty()
+        && draft.holder.trim().isEmpty()
+        && !recKind.equals(draft.kind)) {
+      draft.kind = recKind;
+    }
+    String defaultLabel = IdDocument.styleFor(draft.kind).kindLabel;
+    if ((draft.title.trim().isEmpty()
+            || draft.title.trim().equals(draft.autoTitle)
+            || draft.title.trim().equals("居民身份证")
+            || draft.title.trim().equals("身份证"))
+        && !recTitle.isEmpty()) {
+      draft.title = recTitle;
+      draft.autoTitle = recTitle;
+    } else if (draft.title.trim().isEmpty()) {
+      draft.title = defaultLabel;
+    }
+
+    int filled = 0;
+    String holder = parsed.optString("holder", "").trim();
+    if (draft.holder.trim().isEmpty() && !holder.isEmpty()) {
+      draft.holder = holder;
+      filled++;
+    }
+    String holderEn = parsed.optString("holder_en", "").trim();
+    if (draft.holderEn.trim().isEmpty() && !holderEn.isEmpty()) {
+      draft.holderEn = holderEn;
+      filled++;
+    }
+    String number = parsed.optString("number", "").trim();
+    if (draft.number.trim().isEmpty() && !number.isEmpty()) {
+      draft.number = number;
+      filled++;
+    }
+    String birth = parsed.optString("birth_date", "").trim();
+    if (draft.birthDate.trim().isEmpty() && !birth.isEmpty()) {
+      draft.birthDate = birth;
+      filled++;
+    }
+    String issued = parsed.optString("issued", "").trim();
+    if (draft.issued.trim().isEmpty() && !issued.isEmpty()) {
+      draft.issued = issued;
+      filled++;
+    }
+    String expiry = parsed.optString("expiry", "").trim();
+    if (draft.expiry.trim().isEmpty() && !expiry.isEmpty()) {
+      draft.expiry = expiry;
+      filled++;
+    }
+    String auth = parsed.optString("authority", "").trim();
+    if (draft.authority.trim().isEmpty() && !auth.isEmpty()) {
+      draft.authority = auth;
+      filled++;
+    }
+
+    org.json.JSONArray exArr = parsed.optJSONArray("extras");
+    if (exArr != null) {
+      for (int i = 0; i < exArr.length() && draft.extras.size() < IdDocument.MAX_EXTRAS; i++) {
+        org.json.JSONObject row = exArr.optJSONObject(i);
+        if (row == null) continue;
+        String k = row.optString("k", "").trim();
+        String v = row.optString("v", "").trim();
+        boolean mask = row.optBoolean("mask", false);
+        if (k.isEmpty() || v.isEmpty()) continue;
+        boolean exists = false;
+        for (ExtraDraft cur : draft.extras) {
+          if (cur.key.trim().equals(k)) {
+            exists = true;
+            break;
+          }
+        }
+        if (!exists) {
+          draft.extras.add(new ExtraDraft(k, v, mask));
+          filled++;
+        }
+      }
+    }
+
+    draft.dirty = true;
+    clearingViews = true;
+    try {
+      if (activeTitleInput != null) activeTitleInput.setText(draft.title);
+      if (activeNumberInput != null) activeNumberInput.setText(draft.number);
+      if (activeHolderInput != null) activeHolderInput.setText(draft.holder);
+      if (activeHolderEnInput != null) activeHolderEnInput.setText(draft.holderEn);
+      if (activeBirthInput != null) activeBirthInput.setText(draft.birthDate);
+      if (activeIssuedInput != null) activeIssuedInput.setText(draft.issued);
+      if (activeExpiryInput != null) activeExpiryInput.setText(draft.expiry);
+      if (activeAuthorityInput != null) activeAuthorityInput.setText(draft.authority);
+    } finally {
+      clearingViews = false;
+    }
+    rebuildKindPills();
+    if (activeExtrasCard != null && activeAddExtraBtn != null) {
+      rebuildExtrasCard(activeExtrasCard, activeAddExtraBtn, false);
+    }
+    refreshPreview();
+    if (filled > 0) host.status("已自动识别并填入 " + filled + " 项信息");
+    else host.status("扫描件已保存，未检测到新字段");
   }
 
   private void showMrzDialog() {

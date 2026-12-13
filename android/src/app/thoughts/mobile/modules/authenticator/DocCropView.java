@@ -5,43 +5,56 @@ import android.graphics.*;
 import android.view.MotionEvent;
 import android.view.View;
 
-/** Interactive 4-corner quadrilateral crop overlay with rotation and live enhancement preview. */
+/** Traditional axis-aligned rectangular crop box with corner/edge handles, pan, rotation, and reset. */
 final class DocCropView extends View {
+
+  private static final float MIN_BOX = 0.08f;
+
+  private static final int DRAG_NONE = 0;
+  private static final int DRAG_TL = 1, DRAG_TR = 2, DRAG_BR = 3, DRAG_BL = 4;
+  private static final int DRAG_LEFT = 5, DRAG_TOP = 6, DRAG_RIGHT = 7, DRAG_BOTTOM = 8;
+  private static final int DRAG_MOVE = 9;
 
   private Bitmap source;
   private Bitmap displayBitmap;
   private int rotationTurns;
   private int enhanceMode = DocImageProcessor.ENHANCE_ORIGINAL;
 
-  // 4 normalized corners in clockwise order: TL, TR, BR, BL within current rotated displayBitmap
-  private final float[] corners = {0.06f, 0.08f, 0.94f, 0.08f, 0.94f, 0.92f, 0.06f, 0.92f};
+  private final RectF crop = new RectF(0.05f, 0.07f, 0.95f, 0.93f);
   private final RectF imageRect = new RectF();
   private final Paint imgPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
   private final Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-  private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-  private final Paint handleFill = new Paint(Paint.ANTI_ALIAS_FLAG);
-  private final Paint handleStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final Paint bracketPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final float density;
-  private int activeHandle = -1;
+
+  private int dragMode = DRAG_NONE;
+  private float lastX, lastY;
 
   DocCropView(Context context) {
     super(context);
     density = getResources().getDisplayMetrics().density;
-    scrimPaint.setColor(0x99121417);
+    scrimPaint.setColor(0x9e121417);
     scrimPaint.setStyle(Paint.Style.FILL);
-    linePaint.setColor(0xffffffff);
-    linePaint.setStrokeWidth(2f * density);
-    linePaint.setStyle(Paint.Style.STROKE);
-    handleFill.setColor(0xff2c5ea8);
-    handleFill.setStyle(Paint.Style.FILL);
-    handleStroke.setColor(0xffffffff);
-    handleStroke.setStrokeWidth(2.5f * density);
-    handleStroke.setStyle(Paint.Style.STROKE);
+    borderPaint.setColor(0xd8ffffff);
+    borderPaint.setStrokeWidth(1.5f * density);
+    borderPaint.setStyle(Paint.Style.STROKE);
+    gridPaint.setColor(0x58ffffff);
+    gridPaint.setStrokeWidth(1f * density);
+    gridPaint.setStyle(Paint.Style.STROKE);
+    bracketPaint.setColor(0xffffffff);
+    bracketPaint.setStrokeWidth(3.5f * density);
+    bracketPaint.setStrokeCap(Paint.Cap.ROUND);
+    bracketPaint.setStrokeJoin(Paint.Join.ROUND);
+    bracketPaint.setStyle(Paint.Style.STROKE);
   }
 
   void setBitmap(Bitmap bmp) {
     source = bmp;
     rotationTurns = 0;
+    enhanceMode = DocImageProcessor.ENHANCE_ORIGINAL;
+    imgPaint.setColorFilter(null);
     rebuildDisplayBitmap();
     resetCorners();
     invalidate();
@@ -50,18 +63,21 @@ final class DocCropView extends View {
   void rotate90() {
     if (source == null) return;
     rotationTurns = (rotationTurns + 1) % 4;
-    // Rotate existing normalized crop polygon 90 deg clockwise: (x, y) -> (1 - y, x)
-    float[] next = new float[8];
-    for (int i = 0; i < 4; i++) {
-      int srcIdx = (i + 3) % 4;
-      float ox = corners[srcIdx * 2];
-      float oy = corners[srcIdx * 2 + 1];
-      next[i * 2] = 1f - oy;
-      next[i * 2 + 1] = ox;
-    }
-    System.arraycopy(next, 0, corners, 0, 8);
+    float nl = 1f - crop.bottom;
+    float nt = crop.left;
+    float nr = 1f - crop.top;
+    float nb = crop.right;
+    crop.set(nl, nt, nr, nb);
     rebuildDisplayBitmap();
     invalidate();
+  }
+
+  void resetAll() {
+    rotationTurns = 0;
+    enhanceMode = DocImageProcessor.ENHANCE_ORIGINAL;
+    imgPaint.setColorFilter(null);
+    rebuildDisplayBitmap();
+    resetCorners();
   }
 
   void setEnhanceMode(int mode) {
@@ -79,19 +95,12 @@ final class DocCropView extends View {
     return rotationTurns;
   }
 
-  float[] normalizedCorners() {
-    return corners.clone();
+  RectF normalizedRect() {
+    return new RectF(crop);
   }
 
   void resetCorners() {
-    corners[0] = 0.05f;
-    corners[1] = 0.07f;
-    corners[2] = 0.95f;
-    corners[3] = 0.07f;
-    corners[4] = 0.95f;
-    corners[5] = 0.93f;
-    corners[6] = 0.05f;
-    corners[7] = 0.93f;
+    crop.set(0.05f, 0.07f, 0.95f, 0.93f);
     invalidate();
   }
 
@@ -138,30 +147,36 @@ final class DocCropView extends View {
     if (displayBitmap == null || imageRect.isEmpty()) return;
     canvas.drawBitmap(displayBitmap, null, imageRect, imgPaint);
 
-    float[] px = new float[8];
-    for (int i = 0; i < 4; i++) {
-      px[i * 2] = imageRect.left + corners[i * 2] * imageRect.width();
-      px[i * 2 + 1] = imageRect.top + corners[i * 2 + 1] * imageRect.height();
-    }
+    float l = imageRect.left + crop.left * imageRect.width();
+    float t = imageRect.top + crop.top * imageRect.height();
+    float r = imageRect.left + crop.right * imageRect.width();
+    float b = imageRect.top + crop.bottom * imageRect.height();
 
-    Path quad = new Path();
-    quad.moveTo(px[0], px[1]);
-    quad.lineTo(px[2], px[3]);
-    quad.lineTo(px[4], px[5]);
-    quad.lineTo(px[6], px[7]);
-    quad.close();
+    // Scrim outside the crop rectangle
+    canvas.drawRect(imageRect.left, imageRect.top, imageRect.right, t, scrimPaint);
+    canvas.drawRect(imageRect.left, b, imageRect.right, imageRect.bottom, scrimPaint);
+    canvas.drawRect(imageRect.left, t, l, b, scrimPaint);
+    canvas.drawRect(r, t, imageRect.right, b, scrimPaint);
 
-    Path outer = new Path();
-    outer.addRect(imageRect, Path.Direction.CW);
-    outer.op(quad, Path.Op.DIFFERENCE);
-    canvas.drawPath(outer, scrimPaint);
-    canvas.drawPath(quad, linePaint);
+    // Subtle 3x3 guide lines inside the rectangle
+    float w = r - l, h = b - t;
+    canvas.drawLine(l + w / 3f, t, l + w / 3f, b, gridPaint);
+    canvas.drawLine(l + 2f * w / 3f, t, l + 2f * w / 3f, b, gridPaint);
+    canvas.drawLine(l, t + h / 3f, r, t + h / 3f, gridPaint);
+    canvas.drawLine(l, t + 2f * h / 3f, r, t + 2f * h / 3f, gridPaint);
 
-    for (int i = 0; i < 4; i++) {
-      float r = (i == activeHandle ? 13f : 10f) * density;
-      canvas.drawCircle(px[i * 2], px[i * 2 + 1], r, handleFill);
-      canvas.drawCircle(px[i * 2], px[i * 2 + 1], r, handleStroke);
-    }
+    canvas.drawRect(l, t, r, b, borderPaint);
+
+    // Crisp corner L-brackets
+    float arm = Math.min(20f * density, Math.min(w, h) * 0.35f);
+    canvas.drawLine(l, t + arm, l, t, bracketPaint);
+    canvas.drawLine(l, t, l + arm, t, bracketPaint);
+    canvas.drawLine(r - arm, t, r, t, bracketPaint);
+    canvas.drawLine(r, t, r, t + arm, bracketPaint);
+    canvas.drawLine(r, b - arm, r, b, bracketPaint);
+    canvas.drawLine(r - arm, b, r, b, bracketPaint);
+    canvas.drawLine(l, b - arm, l, b, bracketPaint);
+    canvas.drawLine(l, b, l + arm, b, bracketPaint);
   }
 
   @Override
@@ -170,39 +185,78 @@ final class DocCropView extends View {
     int action = event.getActionMasked();
     float x = event.getX();
     float y = event.getY();
+
+    float l = imageRect.left + crop.left * imageRect.width();
+    float t = imageRect.top + crop.top * imageRect.height();
+    float r = imageRect.left + crop.right * imageRect.width();
+    float b = imageRect.top + crop.bottom * imageRect.height();
+
     if (action == MotionEvent.ACTION_DOWN) {
-      float bestDist = 34f * density;
-      activeHandle = -1;
-      for (int i = 0; i < 4; i++) {
-        float hx = imageRect.left + corners[i * 2] * imageRect.width();
-        float hy = imageRect.top + corners[i * 2 + 1] * imageRect.height();
-        float d = (float) Math.hypot(x - hx, y - hy);
-        if (d < bestDist) {
-          bestDist = d;
-          activeHandle = i;
-        }
-      }
-      if (activeHandle >= 0) {
+      float hit = 28f * density;
+      dragMode = detectHit(x, y, l, t, r, b, hit);
+      if (dragMode != DRAG_NONE) {
+        lastX = x;
+        lastY = y;
         getParent().requestDisallowInterceptTouchEvent(true);
         invalidate();
         return true;
       }
       return false;
     }
-    if (action == MotionEvent.ACTION_MOVE && activeHandle >= 0) {
-      float nx = Math.max(0f, Math.min(1f, (x - imageRect.left) / imageRect.width()));
-      float ny = Math.max(0f, Math.min(1f, (y - imageRect.top) / imageRect.height()));
-      corners[activeHandle * 2] = nx;
-      corners[activeHandle * 2 + 1] = ny;
+    if (action == MotionEvent.ACTION_MOVE && dragMode != DRAG_NONE) {
+      float dx = (x - lastX) / imageRect.width();
+      float dy = (y - lastY) / imageRect.height();
+      lastX = x;
+      lastY = y;
+      applyDelta(dx, dy);
       invalidate();
       return true;
     }
     if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-      activeHandle = -1;
+      dragMode = DRAG_NONE;
       getParent().requestDisallowInterceptTouchEvent(false);
       invalidate();
       return true;
     }
     return super.onTouchEvent(event);
+  }
+
+  private static int detectHit(
+      float x, float y, float l, float t, float r, float b, float hit) {
+    if (Math.hypot(x - l, y - t) <= hit) return DRAG_TL;
+    if (Math.hypot(x - r, y - t) <= hit) return DRAG_TR;
+    if (Math.hypot(x - r, y - b) <= hit) return DRAG_BR;
+    if (Math.hypot(x - l, y - b) <= hit) return DRAG_BL;
+    if (Math.abs(x - l) <= hit && y >= t - hit && y <= b + hit) return DRAG_LEFT;
+    if (Math.abs(x - r) <= hit && y >= t - hit && y <= b + hit) return DRAG_RIGHT;
+    if (Math.abs(y - t) <= hit && x >= l - hit && x <= r + hit) return DRAG_TOP;
+    if (Math.abs(y - b) <= hit && x >= l - hit && x <= r + hit) return DRAG_BOTTOM;
+    if (x > l && x < r && y > t && y < b) return DRAG_MOVE;
+    return DRAG_NONE;
+  }
+
+  private void applyDelta(float dx, float dy) {
+    float nl = crop.left, nt = crop.top, nr = crop.right, nb = crop.bottom;
+    if (dragMode == DRAG_MOVE) {
+      float w = nr - nl, h = nb - nt;
+      nl = Math.max(0f, Math.min(1f - w, nl + dx));
+      nt = Math.max(0f, Math.min(1f - h, nt + dy));
+      nr = nl + w;
+      nb = nt + h;
+    } else {
+      if (dragMode == DRAG_TL || dragMode == DRAG_BL || dragMode == DRAG_LEFT) {
+        nl = Math.max(0f, Math.min(nr - MIN_BOX, nl + dx));
+      }
+      if (dragMode == DRAG_TR || dragMode == DRAG_BR || dragMode == DRAG_RIGHT) {
+        nr = Math.min(1f, Math.max(nl + MIN_BOX, nr + dx));
+      }
+      if (dragMode == DRAG_TL || dragMode == DRAG_TR || dragMode == DRAG_TOP) {
+        nt = Math.max(0f, Math.min(nb - MIN_BOX, nt + dy));
+      }
+      if (dragMode == DRAG_BL || dragMode == DRAG_BR || dragMode == DRAG_BOTTOM) {
+        nb = Math.min(1f, Math.max(nt + MIN_BOX, nb + dy));
+      }
+    }
+    crop.set(nl, nt, nr, nb);
   }
 }

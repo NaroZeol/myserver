@@ -24,6 +24,7 @@ MEDIA_MAX_BYTES = 8 * 1024 * 1024
 MEDIA_CHUNK = 4 * 1024 * 1024
 MEDIA_QUOTA = 512 * 1024 * 1024
 MEDIA_MIN_FREE = 64 * 1024 * 1024
+OCR_MAX_BYTES = 4 * 1024 * 1024
 
 
 def initialize(connection):
@@ -266,8 +267,15 @@ def missing_media(connection, request):
 
 
 def transfer_header(value):
-    if not isinstance(value, dict) or value.get('op') not in ('vault-media-upload', 'vault-media-download'):
+    if not isinstance(value, dict) or value.get('op') not in ('vault-media-upload', 'vault-media-download', 'vault-doc-ocr'):
         raise RpcError('传输头无效')
+    if value['op'] == 'vault-doc-ocr':
+        if set(value) != {'op', 'length'}:
+            raise RpcError('传输头无效')
+        length = value['length']
+        if type(length) is not int or not 1 <= length <= OCR_MAX_BYTES:
+            raise RpcError('证件识别图片大小无效')
+        return value
     ident = _media_id(value.get('id'))
     if value['op'] == 'vault-media-upload':
         if set(value) != {'op', 'id', 'size', 'offset', 'length'}:
@@ -288,6 +296,23 @@ def transfer_header(value):
 
 def transfer(connection, database, header, source, output, reply):
     data = transfer_header(header)
+    if data['op'] == 'vault-doc-ocr':
+        reply(dict(offset=0))
+        buf = bytearray()
+        remaining = data['length']
+        while remaining:
+            block = source.read(min(65536, remaining))
+            if not block:
+                raise RpcError('识别图片不完整，请重试', 400)
+            buf.extend(block)
+            remaining -= len(block)
+        from modules.authenticator.doc_ocr import run_ocr
+        try:
+            parsed = run_ocr(bytes(buf), database)
+        except Exception as exc:
+            raise RpcError('证件自动识别失败，请检查服务端 OCR 环境或重试', 503) from exc
+        reply(dict(ok=True, parsed=parsed))
+        return
     ident = data['id']
     with _media_lock(database, data['op'] == 'vault-media-upload') as directory:
         obj = directory / 'objects' / ident

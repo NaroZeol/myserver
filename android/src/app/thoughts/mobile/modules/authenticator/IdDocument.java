@@ -492,27 +492,27 @@ public final class IdDocument {
   public static Style styleFor(String kind) {
     String k = normalizeKind(kind);
     if (KIND_ID_CARD.equals(k)) {
-      return new Style(k, "身份证", "id_card", 0xff285D7C, 0xff163A50, 0xffC7E6FA);
+      return new Style(k, "居民身份证", "id_card", 0xff285D7C, 0xff163A50, 0xffC7E6FA);
     }
     if (KIND_PASSPORT.equals(k)) {
-      return new Style(k, "护照", "passport", 0xff7B2232, 0xff49111B, 0xffF4D5A9);
+      return new Style(k, "中国护照", "passport", 0xff7B2232, 0xff49111B, 0xffF4D5A9);
     }
     if (KIND_TRAVEL_PERMIT.equals(k)) {
-      return new Style(k, "通行证", "travel_permit", 0xff1E4E7F, 0xff102E4F, 0xffC8E1FF);
+      return new Style(k, "港澳台通行证", "travel_permit", 0xff1E4E7F, 0xff102E4F, 0xffC8E1FF);
     }
     if (KIND_DRIVER_LICENSE.equals(k)) {
       return new Style(k, "驾驶证", "driver_license", 0xff3A4958, 0xff202A34, 0xffD6E0EB);
     }
-    return new Style(KIND_OTHER, "其他证件", "doc_badge", 0xff6D5841, 0xff433526, 0xffEFE0C8);
+    return new Style(KIND_OTHER, "社保卡/其他", "doc_badge", 0xff6D5841, 0xff433526, 0xffEFE0C8);
   }
 
   public static String[] defaultScanLabels(String kind) {
     String k = normalizeKind(kind);
-    if (KIND_ID_CARD.equals(k)) return new String[] {"正面（人像面）", "反面（国徽面）", "附件"};
+    if (KIND_ID_CARD.equals(k)) return new String[] {"人像面（正面）", "国徽面（反面）", "补充页"};
     if (KIND_PASSPORT.equals(k)) return new String[] {"资料页", "签证页", "封底/备注"};
-    if (KIND_TRAVEL_PERMIT.equals(k)) return new String[] {"正面", "背面", "签注页"};
-    if (KIND_DRIVER_LICENSE.equals(k)) return new String[] {"正页", "副页", "附件"};
-    return new String[] {"正面", "反面", "附件"};
+    if (KIND_TRAVEL_PERMIT.equals(k)) return new String[] {"正面", "背面（签注）", "补充页"};
+    if (KIND_DRIVER_LICENSE.equals(k)) return new String[] {"正页", "副页", "补充页"};
+    return new String[] {"正面", "反面", "补充页"};
   }
 
   private static String trimText(String raw, int maxLen, boolean allowNl, String err) {
