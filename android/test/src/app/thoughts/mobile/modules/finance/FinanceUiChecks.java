@@ -321,7 +321,8 @@ public final class FinanceUiChecks {
         new FinanceSources(main).match("中行").optString("id").equals("boc"),
         "Bank aliases must resolve to bundled brand marks");
     FinanceSources presets = new FinanceSources(main);
-    check(presets.catalog.length() == 80, "Shared preset catalog is incomplete");
+    check(presets.catalog.length() == 81, "Shared preset catalog is incomplete");
+    check(presets.match("公积金").optString("id").equals("housing_fund"), "Housing fund alias is missing");
     check(presets.match("IBKR").optString("id").equals("ibkr"), "IBKR alias is missing");
     check(presets.match("富途牛牛").optString("id").equals("futu"), "Futu alias is missing");
     check(

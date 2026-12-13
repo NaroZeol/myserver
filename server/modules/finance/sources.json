@@ -1074,5 +1074,17 @@
       "京东小金库"
     ],
     "website": "https://jr.jd.com/"
+  },
+  {
+    "id": "housing_fund",
+    "name": "住房公积金",
+    "kind": "custom",
+    "color": "#0E8B73",
+    "tint": "#EBF7F4",
+    "aliases": [
+      "公积金",
+      "Housing Provident Fund",
+      "HPF"
+    ]
   }
 ]

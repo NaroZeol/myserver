@@ -873,5 +873,14 @@
     "sha256": "0236df3f2da1b145552056b63b041f7cc479a859468044940f5a02f700c809bb",
     "bytes": 829,
     "processing": "Fit source mark within a 96 × 96 transparent PNG"
+  },
+  {
+    "id": "housing_fund",
+    "upstream": "local:housing-fund-icon",
+    "license": "Project-drawn icon for built-in housing provident fund preset",
+    "file": "housing_fund.png",
+    "sha256": "4e66220ab6f4844c31fdd5781112beca22aa2b9a98fd0ef6caabc1c7e5e697a1",
+    "bytes": 6077,
+    "processing": "Vector squircle house and currency mark rendered as a 96 × 96 transparent PNG"
   }
 ]
