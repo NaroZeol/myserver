@@ -1,9 +1,14 @@
 """The server never receives OTP seeds, account labels or backup passwords."""
 import base64
 import binascii
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
+import os
+from pathlib import Path
 import re
+import shutil
 from datetime import datetime, timezone
 
 from database import now
@@ -15,6 +20,10 @@ PAGE_SIZE = 50
 LEGACY_DISPLAY = 1000
 MAX_LIMIT = 2**31 - 1
 MAX_CIPHERTEXT = 64 * 1024 + 16
+MEDIA_MAX_BYTES = 8 * 1024 * 1024
+MEDIA_CHUNK = 4 * 1024 * 1024
+MEDIA_QUOTA = 512 * 1024 * 1024
+MEDIA_MIN_FREE = 64 * 1024 * 1024
 
 
 def initialize(connection):
@@ -27,6 +36,8 @@ def initialize(connection):
         bytes INTEGER NOT NULL)''')
     connection.execute("""CREATE TABLE IF NOT EXISTS authenticator_retention(
         id INTEGER PRIMARY KEY CHECK(id=1), automatic INTEGER, snapshots INTEGER)""")
+    connection.execute('''CREATE TABLE IF NOT EXISTS authenticator_media(
+        id TEXT PRIMARY KEY, bytes INTEGER NOT NULL, created_at TEXT NOT NULL)''')
     for table in VERSION_TABLES.values():
         connection.execute(f'CREATE INDEX IF NOT EXISTS {table}_chronology ON {table}(created_at DESC,id DESC)')
     connection.commit()
@@ -46,7 +57,8 @@ def routes():
             Route('authenticator.write', 'POST', '/authenticator/snapshots', snapshot),
             Route('authenticator.read', 'GET', '/authenticator/versions', versions),
             Route('authenticator.read', 'GET', '/authenticator/retention', retention),
-            Route('authenticator.write', 'PUT', '/authenticator/retention', set_retention)]
+            Route('authenticator.write', 'PUT', '/authenticator/retention', set_retention),
+            Route('authenticator.read', 'POST', '/authenticator/media/missing', missing_media)]
 
 
 def validate(payload):
@@ -196,3 +208,165 @@ def save_version(connection, request, manual):
     if row is None:
         raise RpcError('备份窗口已更新，请重新备份', 409)
     return Reply(metadata(row, kind))
+
+
+def _media_id(value):
+    if not isinstance(value, str) or not re.fullmatch('[a-f0-9]{64}', value):
+        raise RpcError('加密媒体标识无效')
+    return value
+
+
+def _media_root(database):
+    directory = Path(database).resolve().parent / 'authenticator_media'
+    directory.mkdir(mode=0o700, exist_ok=True)
+    for name in ('objects', 'uploads'):
+        (directory / name).mkdir(mode=0o700, exist_ok=True)
+    return directory
+
+
+@contextmanager
+def _media_lock(database, exclusive=True):
+    directory = _media_root(database)
+    descriptor = os.open(directory / 'storage.lock', os.O_CREAT | os.O_RDWR, 0o600)
+    with os.fdopen(descriptor, 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        yield directory
+
+
+def _media_quota():
+    raw = os.environ.get('MYSERVER_AUTH_MEDIA_QUOTA_BYTES')
+    if raw is None:
+        return MEDIA_QUOTA
+    try:
+        value = int(raw)
+    except ValueError:
+        raise RpcError('媒体配额配置无效', 500) from None
+    if value < 1:
+        raise RpcError('媒体配额配置无效', 500)
+    return value
+
+
+def missing_media(connection, request):
+    data = request.payload()
+    if set(data) != {'ids'} or not isinstance(data['ids'], list) or len(data['ids']) > 512:
+        raise RpcError('媒体清单无效')
+    ids = [_media_id(item) for item in data['ids']]
+    missing = []
+    seen = set()
+    with _media_lock(request.database, False) as directory:
+        for ident in ids:
+            if ident in seen:
+                continue
+            seen.add(ident)
+            row = connection.execute('SELECT bytes FROM authenticator_media WHERE id=?', (ident,)).fetchone()
+            path = directory / 'objects' / ident
+            if not row or not path.is_file() or path.stat().st_size != row['bytes']:
+                missing.append(ident)
+    return Reply(dict(missing=missing))
+
+
+def transfer_header(value):
+    if not isinstance(value, dict) or value.get('op') not in ('vault-media-upload', 'vault-media-download'):
+        raise RpcError('传输头无效')
+    ident = _media_id(value.get('id'))
+    if value['op'] == 'vault-media-upload':
+        if set(value) != {'op', 'id', 'size', 'offset', 'length'}:
+            raise RpcError('传输头无效')
+        size, offset, length = value['size'], value['offset'], value['length']
+        if type(size) is not int or not 1 <= size <= MEDIA_MAX_BYTES:
+            raise RpcError('加密媒体大小超出上限')
+        if type(offset) is not int or type(length) is not int or offset < 0 or not 0 <= length <= MEDIA_CHUNK or offset + length > size:
+            raise RpcError('加密媒体传输范围无效')
+    else:
+        if set(value) != {'op', 'id', 'offset', 'length'}:
+            raise RpcError('传输头无效')
+        offset, length = value['offset'], value['length']
+        if type(offset) is not int or type(length) is not int or offset < 0 or not 0 <= length <= MEDIA_CHUNK:
+            raise RpcError('加密媒体传输范围无效')
+    return value
+
+
+def transfer(connection, database, header, source, output, reply):
+    data = transfer_header(header)
+    ident = data['id']
+    with _media_lock(database, data['op'] == 'vault-media-upload') as directory:
+        obj = directory / 'objects' / ident
+        if data['op'] == 'vault-media-upload':
+            if obj.is_file():
+                existing_size = obj.stat().st_size
+                if existing_size != data['size']:
+                    raise RpcError('加密媒体大小冲突', 409)
+                reply(dict(offset=data['offset']))
+                remaining = data['length']
+                while remaining:
+                    block = source.read(min(65536, remaining))
+                    if not block:
+                        raise RpcError('媒体块不完整，请重试', 400)
+                    remaining -= len(block)
+                with connection:
+                    connection.execute('INSERT OR IGNORE INTO authenticator_media VALUES(?,?,?)',
+                                       (ident, data['size'], now()))
+                next_offset = data['offset'] + data['length']
+                reply(dict(offset=next_offset, done=next_offset == data['size'], id=ident, bytes=data['size']))
+                return
+            used = connection.execute('SELECT coalesce(sum(bytes),0) FROM authenticator_media').fetchone()[0]
+            if used + data['size'] > _media_quota():
+                raise RpcError('加密媒体存储配额不足', 507)
+            if shutil.disk_usage(Path(database).parent).free < data['length'] + MEDIA_MIN_FREE:
+                raise RpcError('服务器空间不足，请释放空间后重试', 507)
+            part = directory / 'uploads' / (ident + '.part')
+            if data['offset'] == 0:
+                fd = os.open(part, os.O_CREAT | os.O_TRUNC | os.O_RDWR, 0o600)
+                os.close(fd)
+            elif not part.is_file() or part.stat().st_size != data['offset']:
+                raise RpcError('上传位置已变化，请重试', 409)
+            reply(dict(offset=data['offset']))
+            with part.open('r+b') as target:
+                target.seek(data['offset'])
+                try:
+                    remaining = data['length']
+                    while remaining:
+                        block = source.read(min(65536, remaining))
+                        if not block:
+                            raise RpcError('媒体块不完整，请重试', 400)
+                        target.write(block)
+                        remaining -= len(block)
+                    target.flush()
+                    os.fsync(target.fileno())
+                except BaseException:
+                    target.truncate(data['offset'])
+                    raise
+            next_offset = data['offset'] + data['length']
+            if next_offset == data['size']:
+                digest = hashlib.sha256()
+                with part.open('rb') as check:
+                    for chunk in iter(lambda: check.read(65536), b''):
+                        digest.update(chunk)
+                if digest.hexdigest() != ident:
+                    part.unlink(missing_ok=True)
+                    raise RpcError('加密媒体校验失败', 400)
+                os.chmod(part, 0o600)
+                os.replace(part, obj)
+                with connection:
+                    connection.execute('INSERT OR IGNORE INTO authenticator_media VALUES(?,?,?)',
+                                       (ident, data['size'], now()))
+                reply(dict(offset=next_offset, done=True, id=ident, bytes=data['size']))
+            else:
+                reply(dict(offset=next_offset, done=False))
+        else:
+            row = connection.execute('SELECT bytes FROM authenticator_media WHERE id=?', (ident,)).fetchone()
+            if not row or not obj.is_file() or obj.stat().st_size != row['bytes']:
+                raise RpcError('加密媒体不存在', 404)
+            if data['offset'] + data['length'] > row['bytes']:
+                raise RpcError('媒体传输范围超出大小', 416)
+            reply(dict(length=data['length'], size=row['bytes'], offset=data['offset'], sha256=ident))
+            with obj.open('rb') as handle:
+                handle.seek(data['offset'])
+                remaining = data['length']
+                while remaining:
+                    block = handle.read(min(65536, remaining))
+                    if not block:
+                        raise OSError('Unexpected EOF')
+                    output.write(block)
+                    remaining -= len(block)
+                output.flush()

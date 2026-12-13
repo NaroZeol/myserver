@@ -557,6 +557,104 @@ public final class AuthenticatorChecks {
     check(
         "6216 6101 2345 6789 012".equals(CardBrand.formatPan("6216610123456789012", false)),
         "19-digit unmasked PAN grouped cleanly");
+
+    // 6. Identity documents in Vault & ICAO 9303 MRZ parsing
+    byte[] scanKey = new byte[32];
+    byte[] scanNonce = new byte[12];
+    Arrays.fill(scanKey, (byte) 0x5A);
+    Arrays.fill(scanNonce, (byte) 0x2B);
+    StringBuilder fakeSha = new StringBuilder();
+    for (int i = 0; i < 64; i++) fakeSha.append('a');
+    IdDocument.ScanAttachment scanAtt =
+        new IdDocument.ScanAttachment(
+            "00000000-0000-0000-0000-000000000099",
+            "资料页",
+            fakeSha.toString(),
+            2048,
+            2076,
+            1200,
+            800,
+            scanKey,
+            scanNonce);
+    IdDocument doc =
+        IdDocument.create(
+            IdDocument.KIND_PASSPORT,
+            "中国护照",
+            "张三",
+            "ZHANG SAN",
+            "2020-05-01",
+            "2030-05-01",
+            "CHN",
+            "1990-01-02",
+            "Backup note",
+            "E12345678".toCharArray(),
+            Collections.singletonList(
+                new SecretEntry.KvRow("签发地", "北京".toCharArray(), false)),
+            Collections.singletonList(scanAtt));
+    Vault docVault = new Vault();
+    docVault.documents.add(doc);
+    Vault restoredDocVault = Vault.accountsFromJson(docVault.accountsJson());
+    check(restoredDocVault.documents.size() == 1, "document persisted in Vault JSON");
+    IdDocument restoredDoc = restoredDocVault.documents.get(0);
+    check(
+        "E12345678".equals(restoredDoc.number())
+            && "ZHANG SAN".equals(restoredDoc.holderEn)
+            && restoredDoc.scans.size() == 1
+            && "资料页".equals(restoredDoc.scans.get(0).label)
+            && Arrays.equals(restoredDoc.scans.get(0).mediaKey(), scanKey),
+        "document fields and scan key preserved across JSON roundtrip");
+    check(
+        "•••• 5678".equals(IdDocument.formatNumber("E12345678", true))
+            && "110101 19900101 1234".equals(IdDocument.formatNumber("110101199001011234", false)),
+        "document number masking and ID grouping");
+    check("已过期".equals(IdDocument.create(
+        IdDocument.KIND_ID_CARD,
+        "旧身份证",
+        "张三",
+        "",
+        "",
+        "2020-01-01",
+        "",
+        "",
+        "",
+        "110101199001011234".toCharArray(),
+        null,
+        null).expiryBadge(System.currentTimeMillis())),
+        "expired document detected");
+    docVault.destroy();
+    restoredDocVault.destroy();
+    check(docVault.documents.isEmpty() && doc.cleanNumber().isEmpty(), "vault destroy wipes documents");
+
+    MrzParser.Result td3 =
+        MrzParser.parse(
+            "P<CHNZHANG<<SAN<<<<<<<<<<<<<<<<<<<<<<<<<<<<<\n"
+                + "E123456782CHN9001022M3005017<<<<<<<<<<<<<<<4");
+    check(
+        IdDocument.KIND_PASSPORT.equals(td3.kind)
+            && "E12345678".equals(td3.documentNumber)
+            && "ZHANG SAN".equals(td3.fullNameEn)
+            && "1990-01-02".equals(td3.birthDate)
+            && "2030-05-01".equals(td3.expiryDate),
+        "TD3 passport MRZ parsed");
+    MrzParser.Result td1 =
+        MrzParser.parse(
+            "I<CHNC123456788<<<<<<<<<<<<<<<\n"
+                + "9001022F3005017CHN<<<<<<<<<<<2\n"
+                + "LI<<SI<<<<<<<<<<<<<<<<<<<<<<<<");
+    check(
+        IdDocument.KIND_TRAVEL_PERMIT.equals(td1.kind)
+            && "C12345678".equals(td1.documentNumber)
+            && "LI SI".equals(td1.fullNameEn),
+        "TD1 travel permit MRZ parsed");
+    boolean mrzRejected = false;
+    try {
+      MrzParser.parse(
+          "P<CHNZHANG<<SAN<<<<<<<<<<<<<<<<<<<<<<<<<<<<<\n"
+              + "E123456789CHN9001022M3005017<<<<<<<<<<<<<<<4");
+    } catch (IllegalArgumentException expected) {
+      mrzRejected = true;
+    }
+    check(mrzRejected, "invalid MRZ check digit rejected");
   }
 
   public static void main(String[] args) throws Exception {

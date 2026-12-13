@@ -153,6 +153,20 @@ public final class AuthenticatorUiChecks extends Instrumentation {
               new char[0],
               new char[0],
               Collections.emptyList()));
+      sample.documents.add(
+          IdDocument.create(
+              IdDocument.KIND_PASSPORT,
+              "中国护照",
+              "张三",
+              "ZHANG SAN",
+              "2020-05-01",
+              "2030-05-01",
+              "CHN",
+              "1990-01-02",
+              "",
+              "E12345678".toCharArray(),
+              Collections.emptyList(),
+              Collections.emptyList()));
       Field controllerField = MainActivity.class.getDeclaredField("authenticator");
       controllerField.setAccessible(true);
       AuthenticatorFeature controller = (AuthenticatorFeature) controllerField.get(screen);
@@ -365,13 +379,73 @@ public final class AuthenticatorUiChecks extends Instrumentation {
             check(hideBtn != null, "explicit card hide button visible");
             hideBtn.performClick();
             check(find(decor, "987") == null, "card cvv re-masked when hidden");
+            check(find(decor, "银行卡") != null && find(decor, "证件") != null, "wallet sections visible");
+            check(find(decor, "中国护照") != null, "document card rendered in wallet");
+            check(find(decor, "E12345678") == null, "document number masked by default");
+            View docShow = find(decor, "显示 中国护照");
+            while (docShow != null && !docShow.isClickable()) {
+              docShow = docShow.getParent() instanceof View ? (View) docShow.getParent() : null;
+            }
+            check(docShow != null, "document reveal button visible");
+            docShow.performClick();
           });
+      waitForIdleSync();
+      runOnMainSync(
+          () -> {
+            View decor = screen.getWindow().getDecorView();
+            check(find(decor, "E12345678") != null, "document number shown when revealed");
+            View docNum = find(decor, "E12345678");
+            check(docNum != null && docNum.isClickable(), "document number clickable");
+            docNum.performClick();
+          });
+      waitForIdleSync();
+      runOnMainSync(
+          () -> {
+            View decor = screen.getWindow().getDecorView();
+            check(find(decor, "已复制 证件号") != null, "document copy notice visible");
+            View docCard = find(decor, "中国护照");
+            while (docCard != null && !docCard.isClickable()) {
+              docCard = docCard.getParent() instanceof View ? (View) docCard.getParent() : null;
+            }
+            check(docCard != null, "document card clickable");
+            docCard.performClick();
+          });
+      waitForIdleSync();
+      runOnMainSync(
+          () -> {
+            View decor = screen.getWindow().getDecorView();
+            check(find(decor, "证件详情") != null, "document detail page title visible");
+            check(find(decor, "原件扫描件") != null, "document detail scans section visible");
+            find(decor, "返回").performClick();
+          });
+      waitForIdleSync();
+      // Verify encrypted scan media encryption, warp/crop, and watermark export roundtrip.
+      Bitmap testPhoto = Bitmap.createBitmap(160, 100, Bitmap.Config.ARGB_8888);
+      testPhoto.eraseColor(0xFF336699);
+      DocImageProcessor.EncodedScan encodedScan =
+          DocImageProcessor.warpEnhanceEncode(
+              testPhoto,
+              new float[] {0.05f, 0.05f, 0.95f, 0.05f, 0.95f, 0.95f, 0.05f, 0.95f},
+              0,
+              DocImageProcessor.ENHANCE_BRIGHT);
+      testPhoto.recycle();
+      IdDocument.ScanAttachment mediaAtt =
+          VaultMediaStore.saveEncrypted(
+              getTargetContext(), encodedScan.jpeg, "资料页", encodedScan.width, encodedScan.height);
+      check(VaultMediaStore.exists(getTargetContext(), mediaAtt), "encrypted scan stored locally");
+      Bitmap decryptedBmp = VaultMediaStore.decryptToBitmap(getTargetContext(), mediaAtt, 800);
+      byte[] wmBytes = DocImageProcessor.createWatermarkedJpeg(decryptedBmp, "仅限测试");
+      check(wmBytes.length > 100, "watermarked export generated");
+      decryptedBmp.recycle();
+      mediaAtt.destroy();
+      VaultMediaStore.pruneUnreferenced(getTargetContext(), sample);
       // Lifecycle lock must erase all secret bytes and remove account views.
       runOnMainSync(() -> callActivityOnPause(screen));
       check(
           sample.accounts.isEmpty()
               && sample.secrets.isEmpty()
               && sample.cards.isEmpty()
+              && sample.documents.isEmpty()
               && sample.key == null,
           "vault wiped on pause");
       runOnMainSync(

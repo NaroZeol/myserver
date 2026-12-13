@@ -78,6 +78,25 @@ def test_open_envelope_and_format_plain():
                 'phone': '',
             }
         ],
+        'documents': [
+            {
+                'id': '00000000-0000-0000-0000-000000000008',
+                'kind': 'passport',
+                'title': '中国护照',
+                'holder': '张三',
+                'holder_en': 'ZHANG SAN',
+                'number': 'E12345678',
+                'expiry': '2030-05-01',
+                'scans': [
+                    {
+                        'id': '00000000-0000-0000-0000-000000000009',
+                        'label': '资料页',
+                        'cipher_sha256': 'a' * 64,
+                        'cipher_bytes': 1024,
+                    }
+                ],
+            }
+        ],
     }
     aad = f'myserver-authenticator-backup-v1|PBKDF2-HMAC-SHA256|600000|{salt_b64}'.encode('utf-8')
     ct = AESGCM(key).encrypt(nonce, json.dumps(payload).encode('utf-8'), aad)
@@ -103,6 +122,9 @@ def test_open_envelope_and_format_plain():
     assert 'pan: 6214430000001234' in summary
     assert 'expiry: 08/29' in summary
     assert 'cvv: 456' in summary
+    assert '中国护照 (passport)' in summary
+    assert 'number: E12345678' in summary
+    assert '[scan: 资料页]' in summary
 
 
 def test_kdf_vector_matches_android():

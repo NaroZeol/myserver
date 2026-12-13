@@ -11,6 +11,7 @@ public final class Vault {
   public final List<OtpAccount> accounts = new ArrayList<>();
   public final List<SecretEntry> secrets = new ArrayList<>();
   public final List<BankCard> cards = new ArrayList<>();
+  public final List<IdDocument> documents = new ArrayList<>();
   public byte[] key, salt;
   public String revision = UUID.randomUUID().toString(), server = "";
 
@@ -28,13 +29,19 @@ public final class Vault {
       for (BankCard card : cards) cardArray.put(card.json());
       root.put("cards", cardArray);
     }
+    if (!documents.isEmpty()) {
+      JSONArray docArray = new JSONArray();
+      for (IdDocument doc : documents) docArray.put(doc.json());
+      root.put("documents", docArray);
+    }
     byte[] data = root.toString().getBytes(StandardCharsets.UTF_8);
     if (accounts.size() > OtpImport.MAX_ACCOUNTS
         || secrets.size() > SecretEntry.MAX_ENTRIES
         || cards.size() > BankCard.MAX_CARDS
+        || documents.size() > IdDocument.MAX_DOCS
         || data.length > VaultCrypto.MAX_PLAIN) {
       Arrays.fill(data, (byte) 0);
-      throw new IllegalArgumentException("最多保存 200 个账户、200 条凭据与 100 张卡，或 64 KB 数据");
+      throw new IllegalArgumentException("最多保存 200 个账户、200 条凭据、100 张卡与 100 份证件，或 64 KB 数据");
     }
     return data;
   }
@@ -99,6 +106,19 @@ public final class Vault {
           result.cards.add(c);
         }
       }
+      JSONArray docList = data.optJSONArray("documents");
+      if (docList != null) {
+        if (docList.length() > IdDocument.MAX_DOCS) throw new Exception();
+        Set<String> docIds = new HashSet<>();
+        for (int i = 0; i < docList.length(); i++) {
+          IdDocument d = IdDocument.fromJson(docList.getJSONObject(i));
+          if (!docIds.add(d.id)) {
+            d.destroy();
+            throw new Exception();
+          }
+          result.documents.add(d);
+        }
+      }
       JSONArray secretList = data.optJSONArray("secrets");
       if (secretList != null) {
         if (secretList.length() > SecretEntry.MAX_ENTRIES) throw new Exception();
@@ -154,6 +174,8 @@ public final class Vault {
     secrets.clear();
     for (BankCard c : cards) c.destroy();
     cards.clear();
+    for (IdDocument d : documents) d.destroy();
+    documents.clear();
     if (key != null) Arrays.fill(key, (byte) 0);
     if (salt != null) Arrays.fill(salt, (byte) 0);
     key = null;

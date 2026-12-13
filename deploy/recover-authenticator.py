@@ -143,6 +143,22 @@ def format_plain(data: dict) -> str:
                 lines.append(f"  note: {card['note']}")
             for row in card.get('extras', []):
                 lines.append(f"  {row.get('k', '')}: {row.get('v', '')}")
+    docs = data.get('documents', [])
+    if docs:
+        lines.append('')
+        lines.append(f'=== Documents ({len(docs)}) ===')
+        for doc in docs:
+            header = doc.get('title', '')
+            if doc.get('kind'):
+                header = f"{header} ({doc['kind']})"
+            lines.append(f'* {header}')
+            for key in ('holder', 'holder_en', 'number', 'birth_date', 'issued', 'expiry', 'authority', 'note'):
+                if doc.get(key):
+                    lines.append(f'  {key}: {doc[key]}')
+            for row in doc.get('extras', []):
+                lines.append(f"  {row.get('k', '')}: {row.get('v', '')}")
+            for scan in doc.get('scans', []):
+                lines.append(f"  [scan: {scan.get('label', '')}] sha256={scan.get('cipher_sha256', '')} ({scan.get('cipher_bytes', 0)} bytes)")
     return '\n'.join(lines)
 
 

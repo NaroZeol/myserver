@@ -168,3 +168,46 @@ def test_authenticator_permission_upgrade_keeps_other_features(tmp_path):
     record = json.loads((root / 'devices' / (ident + '.json')).read_text())
     assert set(record['capabilities']) == set(BOTH) | {'system.read', 'finance.read'}
     assert authorized.read_text() == original and record['name'] == 'Phone'
+
+
+def test_encrypted_media_missing_upload_download_and_permissions(rpc, database, tmp_path):
+    import io
+    from modules.authenticator import service as auth_service
+    from rpc import RpcError
+    from database import connect
+
+    payload = b'\x01\x02encrypted-scan-blob' * 64
+    digest = hashlib.sha256(payload).hexdigest()
+    assert rpc('/authenticator/media/missing', 'POST', dict(ids=[digest]), WRITE)['status'] == 403
+    assert rpc('/authenticator/media/missing', 'POST', dict(ids=[digest]), READ)['body']['missing'] == [digest]
+    assert rpc('/authenticator/media/missing', 'POST', dict(ids=['bad']), READ)['status'] == 400
+
+    up_hdr = dict(op='vault-media-upload', id=digest, size=len(payload), offset=0, length=len(payload))
+    dl_hdr = dict(op='vault-media-download', id=digest, offset=0, length=len(payload))
+    assert auth_service.transfer_header(up_hdr)['id'] == digest
+    assert auth_service.transfer_header(dl_hdr)['id'] == digest
+
+    replies = []
+    with connect(database) as db:
+        auth_service.transfer(db, database, up_hdr, io.BytesIO(payload), io.BytesIO(), replies.append)
+    assert replies[-1]['done'] is True and replies[-1]['bytes'] == len(payload)
+    assert rpc('/authenticator/media/missing', 'POST', dict(ids=[digest]), READ)['body']['missing'] == []
+
+    # Re-uploading an already-present blob is idempotent.
+    replies2 = []
+    with connect(database) as db:
+        auth_service.transfer(db, database, up_hdr, io.BytesIO(payload), io.BytesIO(), replies2.append)
+    assert replies2[-1]['done'] is True
+
+    out = io.BytesIO()
+    dl_replies = []
+    with connect(database) as db:
+        auth_service.transfer(db, database, dl_hdr, io.BytesIO(), out, dl_replies.append)
+    assert dl_replies[0]['sha256'] == digest and out.getvalue() == payload
+
+    # Corrupt digest rejected cleanly.
+    bad_digest = 'b' * 64
+    bad_hdr = dict(op='vault-media-upload', id=bad_digest, size=len(payload), offset=0, length=len(payload))
+    with connect(database) as db:
+        with pytest.raises(RpcError):
+            auth_service.transfer(db, database, bad_hdr, io.BytesIO(payload), io.BytesIO(), lambda _: None)

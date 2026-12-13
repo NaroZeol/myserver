@@ -75,6 +75,34 @@ final class SecretIcons {
           c.drawPath(doc, p);
           c.drawLine(14, 3, 14, 8, p);
           c.drawLine(14, 8, 18, 8, p);
+        } else if ("passport".equals(id)) {
+          c.drawRoundRect(5, 3, 19, 21, 2, 2, p);
+          c.drawCircle(12, 10.5f, 3.6f, p);
+          c.drawLine(8.4f, 10.5f, 15.6f, 10.5f, p);
+          c.drawOval(10.3f, 6.9f, 13.7f, 14.1f, p);
+          c.drawLine(9, 17, 15, 17, p);
+        } else if ("id_card".equals(id) || "travel_permit".equals(id)) {
+          c.drawRoundRect(2.5f, 5, 21.5f, 19, 2.2f, 2.2f, p);
+          c.drawCircle(8, 10.5f, 1.8f, p);
+          c.drawLine(5.8f, 15.2f, 10.2f, 15.2f, p);
+          c.drawLine(13.5f, 9.5f, 18.5f, 9.5f, p);
+          c.drawLine(13.5f, 13, 18.5f, 13, p);
+          c.drawLine(13.5f, 16, 16.5f, 16, p);
+        } else if ("driver_license".equals(id)) {
+          c.drawRoundRect(2.5f, 5.5f, 21.5f, 18.5f, 2.2f, 2.2f, p);
+          c.drawCircle(8.5f, 12, 3, p);
+          c.drawCircle(8.5f, 12, 0.7f, p);
+          c.drawLine(14, 9.5f, 18.5f, 9.5f, p);
+          c.drawLine(14, 13, 18.5f, 13, p);
+        } else if ("doc_badge".equals(id)) {
+          c.drawRoundRect(4, 3.5f, 20, 20.5f, 2.2f, 2.2f, p);
+          c.drawLine(8, 8.5f, 16, 8.5f, p);
+          c.drawLine(8, 12.2f, 16, 12.2f, p);
+          c.drawLine(8, 15.9f, 13, 15.9f, p);
+        } else if ("rotate".equals(id)) {
+          c.drawArc(4.5f, 4.5f, 19.5f, 19.5f, -45, 270, false, p);
+          c.drawLine(16.5f, 4.5f, 19.5f, 7.5f, p);
+          c.drawLine(19.5f, 7.5f, 16, 8.5f, p);
         } else {
           // "lock" / "secret"
           c.drawRoundRect(4.5f, 11, 19.5f, 20.5f, 2, 2, p);

@@ -10,6 +10,7 @@ import android.nfc.NfcAdapter;
 import android.nfc.TagLostException;
 import android.nfc.tech.IsoDep;
 import android.os.*;
+import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.*;
@@ -28,7 +29,8 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   private final Feature.Host host;
   private boolean secureBefore, secureOwned;
   private boolean changingProtection;
-  private static final int AUTH = 71, PHOTO = 72, CAMERA = 73, KEY_FILE = 74;
+  private static final int AUTH = 71, PHOTO = 72, CAMERA = 73, KEY_FILE = 74,
+      DOC_PHOTO = 75, DOC_CAMERA = 76, DOC_CAMERA_PERM = 77;
   private final ExecutorService io = Executors.newSingleThreadExecutor();
   private final Handler handler = new Handler(Looper.getMainLooper());
   private final List<Dialog> dialogs = new ArrayList<>();
@@ -43,12 +45,14 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   private IssuerIcons issuerIcons;
   private LinearLayout content, list;
   private static final long EDIT_GRACE_MS = 10 * 60 * 1000L;
-  private boolean editingAccounts, secretsAuthorized, pickingKeyFile, pausedEditing,
-      nfcReaderActive;
+  private boolean editingAccounts, secretsAuthorized, pickingKeyFile, pickingDocMedia,
+      pausedEditing, nfcReaderActive;
   private String activeTab = "totp", pausedEditTab = "";
   private View layoutButton, addAccountButton, finishEditingButton;
   private String pendingKeyTargetId, pendingKeyIcon;
   private int pendingKeyFieldIndex = -1;
+  private java.io.File pendingCameraFile, pendingImportFile;
+  private android.net.Uri pendingImportUri;
   private long pausedEditingAt;
   private final List<View> accountMenus = new ArrayList<>();
   private QrCamera camera;
@@ -61,6 +65,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   private List<OtpAccount> restoreDraft;
   private List<SecretEntry> restoreSecretsDraft;
   private List<BankCard> restoreCardsDraft;
+  private List<IdDocument> restoreDocumentsDraft;
   private SecretsUi secretsUi;
   private CardsUi cardsUi;
   private BackupHistory backupHistory;
@@ -95,6 +100,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     this.host = host;
     local = new LocalVault(this);
     ui = new Ui(this);
+    VaultMediaStore.purgeTemp(this);
   }
 
   public String id() {
@@ -133,7 +139,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     tabScroll.addView(tabs, new ViewGroup.LayoutParams(-2, -2));
     row.addView(tabScroll, new LinearLayout.LayoutParams(0, -2, 1));
     if ("cards".equals(activeTab)) {
-      if (!vault.cards.isEmpty()) {
+      if (!vault.cards.isEmpty() || !vault.documents.isEmpty()) {
         boolean dual = cardsTwoColumns();
         View layoutBtn =
             ui.iconButton(
@@ -212,7 +218,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
         return;
       }
       if ("cards".equals(activeTab)) {
-        cardsUi().performHeaderAction(vault.cards);
+        cardsUi().performHeaderAction(vault.cards, vault.documents);
         return;
       }
     }
@@ -237,6 +243,16 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
               () -> {
                 consumePausedEditing();
                 host.redraw();
+                consumePendingDocImport();
+                retryBackup();
+              });
+        } else if (pendingImportUri != null || pendingImportFile != null) {
+          host.redraw();
+          unlock(
+              () -> {
+                consumePausedEditing();
+                host.redraw();
+                consumePendingDocImport();
                 retryBackup();
               });
         } else {
@@ -246,6 +262,8 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
         notice = "本地验证器无法读取，请从备份恢复";
         host.redraw();
       }
+    } else if (vault != null && (pendingImportUri != null || pendingImportFile != null)) {
+      consumePendingDocImport();
     }
     handler.removeCallbacks(ticker);
     handler.post(ticker);
@@ -278,7 +296,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
         vault != null
             && "cards".equals(activeTab)
             && cardsUi != null
-            && cardsUi.isEditing();
+            && (cardsUi.isEditing() || (pickingDocMedia && cardsUi.isViewingDoc()));
     lock(keepSecretEdit || keepCardEdit);
     render();
     if (secureOwned && !secureBefore)
@@ -290,13 +308,16 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     afterAuth = null;
     changingProtection = false;
     pickingKeyFile = false;
+    pickingDocMedia = false;
     pausedEditing = false;
     stopNfcReader();
     handler.removeCallbacks(expirePausedEditing);
     pendingKeyTargetId = null;
     pendingKeyIcon = null;
     pendingKeyFieldIndex = -1;
+    clearPendingDocImport();
     lock(false);
+    VaultMediaStore.purgeTemp(this);
     floatingNotice = null;
     floatingNoticeDot = null;
     floatingNoticeText = null;
@@ -353,12 +374,14 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     restoreSecretsDraft = null;
     if (restoreCardsDraft != null) destroyCards(restoreCardsDraft);
     restoreCardsDraft = null;
+    if (restoreDocumentsDraft != null) destroyDocuments(restoreDocumentsDraft);
+    restoreDocumentsDraft = null;
     if (vault != null) vault.destroy();
     vault = null;
     if (keepEditingDraft
         && "cards".equals(activeTab)
         && cardsUi != null
-        && cardsUi.isEditing()) {
+        && (cardsUi.isEditing() || (pickingDocMedia && cardsUi.isViewingDoc()))) {
       cardsUi.clearViews();
       if (secretsUi != null) secretsUi.clearAll();
       pausedEditTab = "cards";
@@ -383,6 +406,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
       pausedEditTab = "";
       if (secretsUi != null) secretsUi.clearAll();
       if (cardsUi != null) cardsUi.clearAll();
+      if (!pickingDocMedia) VaultMediaStore.purgeTemp(this);
     }
     if (!pickingKeyFile) {
       pendingKeyTargetId = null;
@@ -407,7 +431,10 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
 
   private boolean consumePausedEditing() {
     if (!pausedEditing) return false;
-    boolean validCard = "cards".equals(pausedEditTab) && cardsUi != null && cardsUi.isEditing();
+    boolean validCard =
+        "cards".equals(pausedEditTab)
+            && cardsUi != null
+            && (cardsUi.isEditing() || cardsUi.isViewingDoc());
     boolean validSecret =
         "secrets".equals(pausedEditTab) && secretsUi != null && secretsUi.isEditing();
     if (!validCard && !validSecret) {
@@ -441,6 +468,11 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
 
   private static void destroyCards(List<BankCard> values) {
     for (BankCard value : values) value.destroy();
+    values.clear();
+  }
+
+  private static void destroyDocuments(List<IdDocument> values) {
+    for (IdDocument value : values) value.destroy();
     values.clear();
   }
 
@@ -571,6 +603,22 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
           uris.add(data.getClipData().getItemAt(i).getUri());
       } else if (data.getData() != null) uris.add(data.getData());
       unlock(() -> readImages(uris));
+    } else if (request == DOC_PHOTO) {
+      pickingDocMedia = false;
+      if (result == Activity.RESULT_OK && data != null && data.getData() != null) {
+        pendingImportUri = data.getData();
+        pendingImportFile = null;
+      }
+    } else if (request == DOC_CAMERA) {
+      pickingDocMedia = false;
+      java.io.File cap = pendingCameraFile;
+      pendingCameraFile = null;
+      if (result == Activity.RESULT_OK && cap != null && cap.isFile() && cap.length() > 0) {
+        pendingImportFile = cap;
+        pendingImportUri = null;
+      } else if (cap != null) {
+        cap.delete();
+      }
     } else if (request == KEY_FILE) {
       String targetId = pendingKeyTargetId;
       String icon = pendingKeyIcon;
@@ -711,6 +759,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                         else {
                           consumePausedEditing();
                           host.redraw();
+                          consumePendingDocImport();
                           retryBackup();
                         }
                       }),
@@ -723,7 +772,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     }
     if ("cards".equals(activeTab)) {
       if (!"list".equals(cardsUi().mode)) {
-        cardsUi().renderForm(content, vault.cards);
+        cardsUi().renderPage(content, vault.cards, vault.documents);
         return;
       }
       content.setPadding(0, ui.dp(8), 0, ui.dp(24));
@@ -885,7 +934,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
         null,
         "cards".equals(tab) ? "查看卡包" : "查看私密凭据",
         "cards".equals(tab)
-            ? "验证身份后查看银行卡信息"
+            ? "验证身份后查看银行卡与证件"
             : "验证身份后查看恢复码、助记词与凭据");
   }
 
@@ -1046,7 +1095,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     meters.clear();
     accountMenus.clear();
     if ("cards".equals(activeTab)) {
-      cardsUi().renderList(list, vault.cards, "", cardsTwoColumns());
+      cardsUi().renderList(list, vault.cards, vault.documents, "", cardsTwoColumns());
       return;
     }
     if ("secrets".equals(activeTab)) {
@@ -1554,6 +1603,13 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     if (request == CAMERA) {
       if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) unlock(this::scan);
       else status("相机权限未开启，可从二维码图片导入");
+    } else if (request == DOC_CAMERA_PERM) {
+      if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) {
+        launchDocCameraIntent();
+      } else {
+        pickingDocMedia = false;
+        status("相机权限未开启，可从相册导入");
+      }
     }
   }
 
@@ -1913,6 +1969,229 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                             })
                         .create());
               }
+
+              public boolean saveDocument(IdDocument previous, IdDocument updated) {
+                if (vault == null || busy) return false;
+                if (previous == null && vault.documents.size() >= IdDocument.MAX_DOCS) {
+                  status("最多保存 100 份证件");
+                  return false;
+                }
+                int index = previous == null ? -1 : vault.documents.indexOf(previous);
+                if (previous != null && index < 0) return false;
+                if (index < 0) vault.documents.add(0, updated);
+                else vault.documents.set(index, updated);
+                try {
+                  persist();
+                } catch (Exception e) {
+                  if (index < 0) vault.documents.remove(updated);
+                  else vault.documents.set(index, previous);
+                  status("保存失败，请检查容量或重新解锁");
+                  return false;
+                }
+                if (previous != null) previous.destroy();
+                VaultMediaStore.pruneUnreferenced(AuthenticatorFeature.this, vault);
+                activeTab = "cards";
+                retryBackup();
+                status("证件已保存");
+                return true;
+              }
+
+              public void moveDocuments(List<IdDocument> visible, int from, int to) {
+                AuthenticatorFeature.this.moveDocuments(visible, from, to);
+              }
+
+              public void requestDeleteDocument(IdDocument doc) {
+                if (vault == null || busy || afterAuth != null) return;
+                String docId = doc.id;
+                show(
+                    new AlertDialog.Builder(AuthenticatorFeature.this)
+                        .setTitle("删除这份证件？")
+                        .setMessage(doc.title + "\n删除后仅可从历史备份中恢复。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton(
+                            "验证后删除",
+                            (d, w) -> {
+                              if (vault == null || busy || afterAuth != null) return;
+                              authenticate(
+                                  () -> deleteVerifiedDocument(docId),
+                                  null,
+                                  "确认删除证件",
+                                  "验证身份后删除该证件");
+                            })
+                        .create());
+              }
+
+              public void captureDocScan() {
+                if (checkSelfPermission(Manifest.permission.CAMERA)
+                    != PackageManager.PERMISSION_GRANTED) {
+                  pickingDocMedia = true;
+                  requestPermissions(
+                      new String[] {Manifest.permission.CAMERA}, DOC_CAMERA_PERM);
+                  return;
+                }
+                launchDocCameraIntent();
+              }
+
+              public void pickDocScan() {
+                pickingDocMedia = true;
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("image/*");
+                try {
+                  startActivityForResult(intent, DOC_PHOTO);
+                } catch (Exception e) {
+                  pickingDocMedia = false;
+                  status("无法打开图片选择器");
+                }
+              }
+
+              public void saveCroppedScan(
+                  Bitmap source,
+                  float[] normQuad,
+                  int rotationTurns,
+                  int enhanceMode,
+                  String label,
+                  Consumer<IdDocument.ScanAttachment> onSaved) {
+                long token = epoch;
+                io.execute(
+                    () -> {
+                      IdDocument.ScanAttachment att = null;
+                      String err = null;
+                      byte[] jpeg = null;
+                      try {
+                        DocImageProcessor.EncodedScan encoded =
+                            DocImageProcessor.warpEnhanceEncode(
+                                source, normQuad, rotationTurns, enhanceMode);
+                        jpeg = encoded.jpeg;
+                        att =
+                            VaultMediaStore.saveEncrypted(
+                                AuthenticatorFeature.this,
+                                jpeg,
+                                label,
+                                encoded.width,
+                                encoded.height);
+                      } catch (Exception e) {
+                        err = e.getMessage();
+                      } finally {
+                        if (jpeg != null) Arrays.fill(jpeg, (byte) 0);
+                      }
+                      IdDocument.ScanAttachment result = att;
+                      String errorMsg = err;
+                      runOnUiThread(
+                          () -> {
+                            if (token != epoch || isFinishing() || isDestroyed()) {
+                              if (result != null) result.destroy();
+                              return;
+                            }
+                            if (result == null) {
+                              status(errorMsg == null ? "扫描件保存失败" : errorMsg);
+                            }
+                            onSaved.accept(result);
+                          });
+                    });
+              }
+
+              public void loadScanBitmap(
+                  IdDocument.ScanAttachment scan, int maxEdge, Consumer<Bitmap> onBitmap) {
+                if (scan == null) {
+                  onBitmap.accept(null);
+                  return;
+                }
+                final IdDocument.ScanAttachment att = scan.copy();
+                final ServerProfile profile = serverProfile();
+                long token = epoch;
+                io.execute(
+                    () -> {
+                      Bitmap bmp = null;
+                      try {
+                        ensureScanCached(profile, att);
+                        bmp =
+                            VaultMediaStore.decryptToBitmap(
+                                AuthenticatorFeature.this, att, maxEdge);
+                      } catch (Exception ignored) {
+                      } finally {
+                        att.destroy();
+                      }
+                      Bitmap result = bmp;
+                      runOnUiThread(
+                          () -> {
+                            if (token != epoch || isFinishing() || isDestroyed()) {
+                              if (result != null && !result.isRecycled()) result.recycle();
+                              return;
+                            }
+                            onBitmap.accept(result);
+                          });
+                    });
+              }
+
+              public void shareWatermarkedScan(
+                  IdDocument doc, IdDocument.ScanAttachment scan, String watermarkText) {
+                if (scan == null) return;
+                final IdDocument.ScanAttachment att = scan.copy();
+                final ServerProfile profile = serverProfile();
+                long token = epoch;
+                status("正在生成水印副本...");
+                io.execute(
+                    () -> {
+                      java.io.File out = null;
+                      String err = null;
+                      Bitmap bmp = null;
+                      byte[] wmJpeg = null;
+                      try {
+                        ensureScanCached(profile, att);
+                        bmp =
+                            VaultMediaStore.decryptToBitmap(
+                                AuthenticatorFeature.this, att, 1600);
+                        wmJpeg = DocImageProcessor.createWatermarkedJpeg(bmp, watermarkText);
+                        out = VaultMediaStore.prepareExportFile(AuthenticatorFeature.this, wmJpeg);
+                      } catch (Exception e) {
+                        err = e.getMessage();
+                      } finally {
+                        att.destroy();
+                        if (bmp != null && !bmp.isRecycled()) bmp.recycle();
+                        if (wmJpeg != null) Arrays.fill(wmJpeg, (byte) 0);
+                      }
+                      java.io.File exportFile = out;
+                      String errorMsg = err;
+                      runOnUiThread(
+                          () -> {
+                            if (!live(token)) {
+                              if (exportFile != null) exportFile.delete();
+                              return;
+                            }
+                            if (exportFile == null) {
+                              status(errorMsg == null ? "生成水印副本失败" : errorMsg);
+                              return;
+                            }
+                            try {
+                              pickingDocMedia = true;
+                              android.net.Uri uri =
+                                  VaultFileProvider.exportUri(
+                                      AuthenticatorFeature.this, exportFile);
+                              Intent share =
+                                  new Intent(Intent.ACTION_SEND)
+                                      .setType("image/jpeg")
+                                      .putExtra(Intent.EXTRA_STREAM, uri)
+                                      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                              startActivity(
+                                  Intent.createChooser(
+                                      share, doc.title + " · " + scan.label));
+                            } catch (Exception e) {
+                              pickingDocMedia = false;
+                              exportFile.delete();
+                              status("无法打开分享面板");
+                            }
+                          });
+                    });
+              }
+
+              public boolean scanFileExists(IdDocument.ScanAttachment scan) {
+                return VaultMediaStore.exists(AuthenticatorFeature.this, scan);
+              }
+
+              public void onDocumentDiscardOrClose() {
+                VaultMediaStore.pruneUnreferenced(AuthenticatorFeature.this, vault);
+              }
             });
     return cardsUi;
   }
@@ -1963,6 +2242,136 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
       return;
     }
     render();
+  }
+
+  private void moveDocuments(List<IdDocument> visible, int from, int to) {
+    if (vault == null || busy || from == to) return;
+    List<IdDocument> original = new ArrayList<>(vault.documents);
+    List<IdDocument> order = new ArrayList<>(visible);
+    order.add(to, order.remove(from));
+    Set<IdDocument> positions = new HashSet<>(visible);
+    int next = 0;
+    for (int i = 0; i < original.size(); i++) {
+      if (positions.contains(original.get(i))) vault.documents.set(i, order.get(next++));
+    }
+    try {
+      persist();
+    } catch (Exception e) {
+      vault.documents.clear();
+      vault.documents.addAll(original);
+      status("排序未保存，请重试");
+      return;
+    }
+    renderList();
+    retryBackup();
+  }
+
+  private void deleteVerifiedDocument(String docId) {
+    if (vault == null) return;
+    for (int index = 0; index < vault.documents.size(); index++) {
+      IdDocument doc = vault.documents.get(index);
+      if (!doc.id.equals(docId)) continue;
+      vault.documents.remove(index);
+      try {
+        persist();
+      } catch (Exception e) {
+        vault.documents.add(index, doc);
+        render();
+        status("删除未保存，请重新解锁后重试");
+        return;
+      }
+      doc.destroy();
+      VaultMediaStore.pruneUnreferenced(this, vault);
+      if (cardsUi != null && docId.equals(cardsUi.activeId)) {
+        cardsUi.clearAll();
+      }
+      host.redraw();
+      retryBackup();
+      status("证件已删除");
+      return;
+    }
+    render();
+  }
+
+  private void launchDocCameraIntent() {
+    java.io.File cap = VaultMediaStore.prepareCaptureFile(this);
+    pendingCameraFile = cap;
+    pickingDocMedia = true;
+    Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+    intent.putExtra(MediaStore.EXTRA_OUTPUT, VaultFileProvider.captureUri(this, cap));
+    intent.addFlags(
+        Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+    try {
+      startActivityForResult(intent, DOC_CAMERA);
+    } catch (Exception e) {
+      pickingDocMedia = false;
+      pendingCameraFile = null;
+      cap.delete();
+      status("无法启动相机拍照");
+    }
+  }
+
+  private void clearPendingDocImport() {
+    if (pendingCameraFile != null) {
+      pendingCameraFile.delete();
+      pendingCameraFile = null;
+    }
+    if (pendingImportFile != null) {
+      pendingImportFile.delete();
+      pendingImportFile = null;
+    }
+    pendingImportUri = null;
+  }
+
+  private void consumePendingDocImport() {
+    final java.io.File file = pendingImportFile;
+    final android.net.Uri uri = pendingImportUri;
+    pendingImportFile = null;
+    pendingImportUri = null;
+    if (file == null && uri == null) return;
+    if (vault == null || cardsUi == null || !"doc_form".equals(cardsUi.mode)) {
+      if (file != null) file.delete();
+      return;
+    }
+    long token = epoch;
+    io.execute(
+        () -> {
+          Bitmap bmp = null;
+          String err = null;
+          try {
+            if (file != null) bmp = DocImageProcessor.decodeFile(file, 2048);
+            else bmp = DocImageProcessor.decodeUri(this, uri, 2048);
+          } catch (Exception e) {
+            err = e.getMessage();
+          } finally {
+            if (file != null) file.delete();
+          }
+          Bitmap loaded = bmp;
+          String errorMsg = err;
+          runOnUiThread(
+              () -> {
+                if (!live(token) || vault == null || cardsUi == null || !"doc_form".equals(cardsUi.mode)) {
+                  if (loaded != null && !loaded.isRecycled()) loaded.recycle();
+                  return;
+                }
+                if (loaded == null) {
+                  status(errorMsg == null ? "无法读取扫描图片" : errorMsg);
+                  return;
+                }
+                cardsUi.openDocCropper(loaded);
+              });
+        });
+  }
+
+  private void ensureScanCached(ServerProfile profile, IdDocument.ScanAttachment att)
+      throws Exception {
+    if (VaultMediaStore.exists(this, att)) return;
+    if (profile == null || !isBackupServer(profile) || !account().can("authenticator.read"))
+      throw new java.io.FileNotFoundException("扫描件未在本地缓存");
+    try (VaultMediaTransfer xfer = new VaultMediaTransfer(profile)) {
+      byte[] blob = xfer.download(att.cipherSha256, att.cipherBytes);
+      VaultMediaStore.saveDownloadedCiphertext(this, att, blob);
+    }
   }
 
   private void stopNfcReader() {
@@ -2157,15 +2566,20 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   }
 
   private void previewImport(List<OtpAccount> values) {
-    previewImport(values, Collections.emptyList(), Collections.emptyList());
+    previewImport(
+        values, Collections.emptyList(), Collections.emptyList(), Collections.emptyList());
   }
 
   private void previewImport(
-      List<OtpAccount> values, List<SecretEntry> extraSecrets, List<BankCard> extraCards) {
+      List<OtpAccount> values,
+      List<SecretEntry> extraSecrets,
+      List<BankCard> extraCards,
+      List<IdDocument> extraDocs) {
     if (vault == null) {
       destroy(values);
       destroySecrets(extraSecrets);
       destroyCards(extraCards);
+      destroyDocuments(extraDocs);
       return;
     }
     destroy(preview);
@@ -2174,19 +2588,24 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     for (SecretEntry s : extraSecrets) incomingSecrets.add(s.copy());
     List<BankCard> incomingCards = new ArrayList<>();
     for (BankCard c : extraCards) incomingCards.add(c.copy());
+    List<IdDocument> incomingDocs = new ArrayList<>();
+    for (IdDocument d : extraDocs) incomingDocs.add(d.copy());
     ImportPlan plan = new ImportPlan(vault.accounts, values);
     List<SecretEntry> newSecrets = filterNewSecrets(vault.secrets, incomingSecrets);
     List<BankCard> newCards = filterNewCards(vault.cards, incomingCards);
-    if (plan.choices.isEmpty() && newSecrets.isEmpty() && newCards.isEmpty()) {
+    List<IdDocument> newDocs = filterNewDocuments(vault.documents, incomingDocs);
+    if (plan.choices.isEmpty() && newSecrets.isEmpty() && newCards.isEmpty() && newDocs.isEmpty()) {
       destroy(preview);
       destroySecrets(incomingSecrets);
       destroyCards(incomingCards);
-      status("这些账户、凭据和银行卡已经存在");
+      destroyDocuments(incomingDocs);
+      status("这些账户、凭据、银行卡和证件已经存在");
       return;
     }
     if (plan.choices.isEmpty()) {
       destroy(preview);
-      confirmMergeSecretsAndCards(incomingSecrets, newSecrets, incomingCards, newCards);
+      confirmMergeSecretsAndCards(
+          incomingSecrets, newSecrets, incomingCards, newCards, incomingDocs, newDocs);
       return;
     }
     String[] labels = new String[plan.choices.size()];
@@ -2203,6 +2622,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     StringBuilder titleSb = new StringBuilder("导入 ").append(labels.length).append(" 个账户");
     if (!newSecrets.isEmpty()) titleSb.append("、").append(newSecrets.size()).append(" 条凭据");
     if (!newCards.isEmpty()) titleSb.append("、").append(newCards.size()).append(" 张银行卡");
+    if (!newDocs.isEmpty()) titleSb.append("、").append(newDocs.size()).append(" 份证件");
     if (plan.duplicates > 0) titleSb.append(" · 自动去重");
     AlertDialog dialog =
         new AlertDialog.Builder(this)
@@ -2218,6 +2638,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
           preview = new ArrayList<>();
           destroySecrets(incomingSecrets);
           destroyCards(incomingCards);
+          destroyDocuments(incomingDocs);
         });
     dialog
         .getButton(-1)
@@ -2237,7 +2658,8 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                     choice.existing.counter = choice.counter;
                   }
                 }
-              if (count == 0 && newSecrets.isEmpty() && newCards.isEmpty()) return;
+              if (count == 0 && newSecrets.isEmpty() && newCards.isEmpty() && newDocs.isEmpty())
+                return;
               if (vault.accounts.size() + selected.size() > OtpImport.MAX_ACCOUNTS) {
                 for (Map.Entry<OtpAccount, Long> old : previous.entrySet())
                   old.getKey().counter = old.getValue();
@@ -2256,29 +2678,55 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                 status("最多保存 100 张银行卡");
                 return;
               }
+              if (vault.documents.size() + newDocs.size() > IdDocument.MAX_DOCS) {
+                for (Map.Entry<OtpAccount, Long> old : previous.entrySet())
+                  old.getKey().counter = old.getValue();
+                status("最多保存 100 份证件");
+                return;
+              }
               vault.accounts.addAll(selected);
               vault.secrets.addAll(newSecrets);
               vault.cards.addAll(newCards);
+              vault.documents.addAll(newDocs);
               try {
                 persist();
                 preview.removeAll(selected);
                 incomingSecrets.removeAll(newSecrets);
                 incomingCards.removeAll(newCards);
+                incomingDocs.removeAll(newDocs);
                 dialog.dismiss();
                 render();
                 retryBackup();
                 status("已导入 " + count + " 个账户"
                     + (newSecrets.isEmpty() ? "" : "、" + newSecrets.size() + " 条凭据")
-                    + (newCards.isEmpty() ? "" : "、" + newCards.size() + " 张银行卡"));
+                    + (newCards.isEmpty() ? "" : "、" + newCards.size() + " 张银行卡")
+                    + (newDocs.isEmpty() ? "" : "、" + newDocs.size() + " 份证件"));
               } catch (Exception error) {
                 vault.accounts.removeAll(selected);
                 vault.secrets.removeAll(newSecrets);
                 vault.cards.removeAll(newCards);
+                vault.documents.removeAll(newDocs);
                 for (Map.Entry<OtpAccount, Long> old : previous.entrySet())
                   old.getKey().counter = old.getValue();
                 status("保存失败，请重新解锁，或减少本次导入数量");
               }
             });
+  }
+
+  private static List<IdDocument> filterNewDocuments(
+      List<IdDocument> existing, List<IdDocument> incoming) {
+    List<IdDocument> result = new ArrayList<>();
+    for (IdDocument candidate : incoming) {
+      boolean exists = false;
+      for (IdDocument cur : existing) {
+        if (cur.id.equals(candidate.id) || cur.sameContent(candidate)) {
+          exists = true;
+          break;
+        }
+      }
+      if (!exists) result.add(candidate);
+    }
+    return result;
   }
 
   private static List<SecretEntry> filterNewSecrets(
@@ -2317,12 +2765,18 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
       List<SecretEntry> secretPool,
       List<SecretEntry> secretsToAdd,
       List<BankCard> cardPool,
-      List<BankCard> cardsToAdd) {
+      List<BankCard> cardsToAdd,
+      List<IdDocument> docPool,
+      List<IdDocument> docsToAdd) {
     StringBuilder title = new StringBuilder("合并");
     if (!secretsToAdd.isEmpty()) title.append(" ").append(secretsToAdd.size()).append(" 条凭据");
     if (!cardsToAdd.isEmpty()) {
-      if (!secretsToAdd.isEmpty()) title.append("与");
+      if (!secretsToAdd.isEmpty()) title.append("、");
       title.append(" ").append(cardsToAdd.size()).append(" 张银行卡");
+    }
+    if (!docsToAdd.isEmpty()) {
+      if (!secretsToAdd.isEmpty() || !cardsToAdd.isEmpty()) title.append("、");
+      title.append(" ").append(docsToAdd.size()).append(" 份证件");
     }
     title.append("？");
     AlertDialog dialog =
@@ -2342,18 +2796,25 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                     status("最多保存 100 张银行卡");
                     return;
                   }
+                  if (vault.documents.size() + docsToAdd.size() > IdDocument.MAX_DOCS) {
+                    status("最多保存 100 份证件");
+                    return;
+                  }
                   vault.secrets.addAll(secretsToAdd);
                   vault.cards.addAll(cardsToAdd);
+                  vault.documents.addAll(docsToAdd);
                   try {
                     persist();
                     secretPool.removeAll(secretsToAdd);
                     cardPool.removeAll(cardsToAdd);
+                    docPool.removeAll(docsToAdd);
                     render();
                     retryBackup();
                     status("已合并新增记录");
                   } catch (Exception e) {
                     vault.secrets.removeAll(secretsToAdd);
                     vault.cards.removeAll(cardsToAdd);
+                    vault.documents.removeAll(docsToAdd);
                     status("保存失败，请重新解锁后重试");
                   }
                 })
@@ -2363,6 +2824,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
         () -> {
           destroySecrets(secretPool);
           destroyCards(cardPool);
+          destroyDocuments(docPool);
         });
   }
 
@@ -2598,16 +3060,54 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
     } finally {
       if (plain != null) Arrays.fill(plain, (byte) 0);
     }
+    final List<IdDocument.ScanAttachment> mediaToSync = new ArrayList<>();
+    for (IdDocument d : vault.documents) {
+      for (IdDocument.ScanAttachment s : d.scans) {
+        if (VaultMediaStore.exists(this, s)) mediaToSync.add(s.copy());
+      }
+    }
     backingUp = true;
     io.execute(
         () -> {
           boolean ok = false;
+          boolean mediaSkippedUnsupported = false;
           try {
-            new ServerApi(profile)
-                .request(
-                    snapshot ? "/authenticator/snapshots" : "/authenticator/backups",
-                    "POST",
-                    envelope);
+            ServerApi api = new ServerApi(profile);
+            if (!mediaToSync.isEmpty()) {
+              Map<String, IdDocument.ScanAttachment> byHash = new LinkedHashMap<>();
+              for (IdDocument.ScanAttachment s : mediaToSync) {
+                if (!byHash.containsKey(s.cipherSha256)) byHash.put(s.cipherSha256, s);
+              }
+              JSONArray idList = new JSONArray();
+              for (String h : byHash.keySet()) idList.put(h);
+              try {
+                JSONObject checkRes =
+                    api.request(
+                        "/authenticator/media/missing", "POST", new JSONObject().put("ids", idList));
+                JSONArray missing = checkRes.optJSONArray("missing");
+                if (missing != null && missing.length() > 0) {
+                  try (VaultMediaTransfer xfer = new VaultMediaTransfer(profile)) {
+                    for (int i = 0; i < missing.length(); i++) {
+                      String h = missing.getString(i);
+                      IdDocument.ScanAttachment att = byHash.get(h);
+                      if (att == null) continue;
+                      byte[] blob = VaultMediaStore.readEncryptedBytes(this, att);
+                      xfer.upload(h, blob);
+                    }
+                  }
+                }
+              } catch (ConnectionFailure cf) {
+                if (cf.code == 400 || cf.code == 404) {
+                  mediaSkippedUnsupported = true;
+                } else {
+                  throw cf;
+                }
+              }
+            }
+            api.request(
+                snapshot ? "/authenticator/snapshots" : "/authenticator/backups",
+                "POST",
+                envelope);
             ok = true;
             backupPrefs()
                 .edit()
@@ -2616,15 +3116,18 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                 .putLong("time", System.currentTimeMillis())
                 .commit();
           } catch (Exception ignored) {
+          } finally {
+            for (IdDocument.ScanAttachment s : mediaToSync) s.destroy();
           }
           boolean success = ok;
+          boolean mediaWarning = mediaSkippedUnsupported;
           runOnUiThread(
               () -> {
                 backingUp = false;
                 if (vault != null && foreground) {
                   if (live(token) && isBackupServer(profile) && explicit) {
                     if (success && snapshot) {
-                      status("已创建快照");
+                      status(mediaWarning ? "已创建快照（服务器暂未同步原图）" : "已创建快照");
                       restoreList();
                     } else if (!success) {
                       status(snapshot ? "创建快照失败，请重试" : "服务器备份失败，请重试");
@@ -2799,8 +3302,10 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                     recovered.secrets.clear();
                     List<BankCard> cards = new ArrayList<>(recovered.cards);
                     recovered.cards.clear();
+                    List<IdDocument> documents = new ArrayList<>(recovered.documents);
+                    recovered.documents.clear();
                     recovered.destroy();
-                    confirmRestore(profile, accounts, secrets, cards, versionLabel);
+                    confirmRestore(profile, accounts, secrets, cards, documents, versionLabel);
                   }
                 });
           } catch (Exception e) {
@@ -2826,19 +3331,23 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
       List<OtpAccount> accounts,
       List<SecretEntry> secrets,
       List<BankCard> cards,
+      List<IdDocument> documents,
       String versionLabel) {
     if (restoreDraft != null) destroy(restoreDraft);
     if (restoreSecretsDraft != null) destroySecrets(restoreSecretsDraft);
     if (restoreCardsDraft != null) destroyCards(restoreCardsDraft);
+    if (restoreDocumentsDraft != null) destroyDocuments(restoreDocumentsDraft);
     restoreDraft = accounts;
     restoreSecretsDraft = secrets;
     restoreCardsDraft = cards;
+    restoreDocumentsDraft = documents;
     Vault current = vault;
     String counts =
         accounts.size()
             + " 个账户"
             + (secrets.isEmpty() ? "" : "、" + secrets.size() + " 条凭据")
-            + (cards.isEmpty() ? "" : "、" + cards.size() + " 张银行卡");
+            + (cards.isEmpty() ? "" : "、" + cards.size() + " 张银行卡")
+            + (documents.isEmpty() ? "" : "、" + documents.size() + " 份证件");
     AlertDialog dialog =
         new AlertDialog.Builder(this)
             .setTitle("恢复选中的版本？")
@@ -2855,7 +3364,9 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                   secrets.clear();
                   List<BankCard> mergedCards = new ArrayList<>(cards);
                   cards.clear();
-                  previewImport(merged, mergedSecrets, mergedCards);
+                  List<IdDocument> mergedDocs = new ArrayList<>(documents);
+                  documents.clear();
+                  previewImport(merged, mergedSecrets, mergedCards, mergedDocs);
                 })
             .setPositiveButton("替换本机账户", null)
             .create();
@@ -2865,9 +3376,11 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
           destroy(accounts);
           destroySecrets(secrets);
           destroyCards(cards);
+          destroyDocuments(documents);
           if (restoreDraft == accounts) restoreDraft = null;
           if (restoreSecretsDraft == secrets) restoreSecretsDraft = null;
           if (restoreCardsDraft == cards) restoreCardsDraft = null;
+          if (restoreDocumentsDraft == documents) restoreDocumentsDraft = null;
         });
     dialog
         .getButton(AlertDialog.BUTTON_POSITIVE)
@@ -2883,12 +3396,15 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
               List<OtpAccount> previous = new ArrayList<>(current.accounts);
               List<SecretEntry> previousSecrets = new ArrayList<>(current.secrets);
               List<BankCard> previousCards = new ArrayList<>(current.cards);
+              List<IdDocument> previousDocs = new ArrayList<>(current.documents);
               current.accounts.clear();
               current.accounts.addAll(accounts);
               current.secrets.clear();
               current.secrets.addAll(secrets);
               current.cards.clear();
               current.cards.addAll(cards);
+              current.documents.clear();
+              current.documents.addAll(documents);
               try {
                 persist();
               } catch (Exception error) {
@@ -2898,15 +3414,20 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                 current.secrets.addAll(previousSecrets);
                 current.cards.clear();
                 current.cards.addAll(previousCards);
+                current.documents.clear();
+                current.documents.addAll(previousDocs);
                 status("恢复未保存，请重试");
                 return;
               }
               accounts.clear();
               secrets.clear();
               cards.clear();
+              documents.clear();
               destroy(previous);
               destroySecrets(previousSecrets);
               destroyCards(previousCards);
+              destroyDocuments(previousDocs);
+              VaultMediaStore.pruneUnreferenced(this, current);
               hotpCodes.clear();
               dialog.dismiss();
               render();

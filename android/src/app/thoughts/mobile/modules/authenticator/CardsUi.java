@@ -46,6 +46,32 @@ final class CardsUi {
     void moveCards(List<BankCard> visible, int from, int to);
 
     void requestDelete(BankCard card);
+
+    boolean saveDocument(IdDocument previous, IdDocument updated);
+
+    void moveDocuments(List<IdDocument> visible, int from, int to);
+
+    void requestDeleteDocument(IdDocument doc);
+
+    void captureDocScan();
+
+    void pickDocScan();
+
+    void saveCroppedScan(
+        Bitmap source,
+        float[] normQuad,
+        int rotationTurns,
+        int enhanceMode,
+        String label,
+        Consumer<IdDocument.ScanAttachment> onSaved);
+
+    void loadScanBitmap(IdDocument.ScanAttachment scan, int maxEdge, Consumer<Bitmap> onBitmap);
+
+    void shareWatermarkedScan(IdDocument doc, IdDocument.ScanAttachment scan, String watermarkText);
+
+    boolean scanFileExists(IdDocument.ScanAttachment scan);
+
+    void onDocumentDiscardOrClose();
   }
 
   private static final class ExtraDraft {
@@ -102,8 +128,9 @@ final class CardsUi {
   private final Set<String> revealedCards = new HashSet<>();
   private final List<EditText> activeInputs = new ArrayList<>();
   private final List<TextView> sensitiveTexts = new ArrayList<>();
+  private final DocWalletUi docUi;
 
-  String mode = "list"; // "list" | "form"
+  String mode = "list"; // "list" | "form" | "doc_detail" | "doc_form"
   String activeId;
   private boolean listEditing;
   private final List<View> cardMenus = new ArrayList<>();
@@ -120,6 +147,7 @@ final class CardsUi {
   CardsUi(Host host) {
     this.host = host;
     this.ui = host.ui();
+    this.docUi = new DocWalletUi(host, ui, revealedCards, activeInputs, sensitiveTexts);
   }
 
   void clearAll() {
@@ -130,11 +158,13 @@ final class CardsUi {
     listEditing = false;
     revealedCards.clear();
     draft = null;
+    docUi.clearDraft();
   }
 
   void clearViews() {
     clearingViews = true;
     try {
+      docUi.clearViews();
       for (EditText et : activeInputs) et.setText("");
       activeInputs.clear();
       for (TextView tv : sensitiveTexts) tv.setText("");
@@ -208,19 +238,29 @@ final class CardsUi {
   }
 
   boolean isEditing() {
-    return draft != null && "form".equals(mode);
+    return (draft != null && "form".equals(mode))
+        || (docUi.draft != null && "doc_form".equals(mode));
+  }
+
+  boolean isViewingDoc() {
+    return "doc_detail".equals(mode) && activeId != null;
   }
 
   String pageTitle() {
     if ("form".equals(mode)) {
       return draft != null && draft.targetId != null ? "编辑银行卡" : "添加银行卡";
     }
+    if ("doc_form".equals(mode)) {
+      return docUi.draft != null && docUi.draft.targetId != null ? "编辑证件" : "添加证件";
+    }
+    if ("doc_detail".equals(mode)) return "证件详情";
     return "卡包";
   }
 
   String headerAction() {
-    if ("form".equals(mode)) return "保存";
-    return "添加银行卡";
+    if ("form".equals(mode) || "doc_form".equals(mode)) return "保存";
+    if ("doc_detail".equals(mode)) return "编辑";
+    return "添加";
   }
 
   String headerIcon() {
@@ -229,6 +269,7 @@ final class CardsUi {
 
   void openCreate() {
     listEditing = false;
+    docUi.clearDraft();
     draft = CardDraft.empty();
     activeId = null;
     mode = "form";
@@ -237,24 +278,109 @@ final class CardsUi {
 
   void openEdit(BankCard card) {
     listEditing = false;
+    docUi.clearDraft();
     draft = CardDraft.fromCard(card);
     activeId = card.id;
     mode = "form";
     host.redrawHeader();
   }
 
-  void performHeaderAction(List<BankCard> cards) {
+  void openCreateDoc() {
+    listEditing = false;
+    draft = null;
+    docUi.clearDraft();
+    docUi.draft = DocWalletUi.DocDraft.empty();
+    activeId = null;
+    mode = "doc_form";
+    host.redrawHeader();
+  }
+
+  void openDocDetail(IdDocument doc) {
+    listEditing = false;
+    draft = null;
+    docUi.clearDraft();
+    activeId = doc.id;
+    mode = "doc_detail";
+    host.redrawHeader();
+  }
+
+  void openDocEdit(IdDocument doc) {
+    listEditing = false;
+    draft = null;
+    docUi.clearDraft();
+    docUi.draft = DocWalletUi.DocDraft.fromDocument(doc);
+    activeId = doc.id;
+    mode = "doc_form";
+    host.redrawHeader();
+  }
+
+  void openDocCropper(Bitmap source) {
+    if (!"doc_form".equals(mode) || docUi.draft == null) return;
+    docUi.openCropDialog(source);
+  }
+
+  void performHeaderAction(List<BankCard> cards, List<IdDocument> documents) {
     if ("list".equals(mode)) {
-      openCreate();
-    } else {
+      Dialog d =
+          new AlertDialog.Builder(host.context())
+              .setTitle("添加到卡包")
+              .setItems(
+                  new String[] {"银行卡", "身份证件（身份证、护照、通行证等）"},
+                  (dlg, which) -> {
+                    if (which == 0) openCreate();
+                    else openCreateDoc();
+                  })
+              .setNegativeButton("取消", null)
+              .create();
+      host.showDialog(d, null);
+    } else if ("form".equals(mode)) {
       BankCard current = findCard(cards, activeId);
       saveDraft(current);
+    } else if ("doc_detail".equals(mode)) {
+      IdDocument current = DocWalletUi.findDoc(documents, activeId);
+      if (current != null) openDocEdit(current);
+    } else if ("doc_form".equals(mode)) {
+      IdDocument current = DocWalletUi.findDoc(documents, activeId);
+      if (docUi.saveDraft(current)) {
+        listEditing = false;
+        mode = current == null ? "list" : "doc_detail";
+        if (current == null) activeId = null;
+        host.redrawHeader();
+      }
     }
   }
 
   boolean handleBack() {
     if ("list".equals(mode) && listEditing) {
       setListEditing(false);
+      return true;
+    }
+    if ("doc_detail".equals(mode)) {
+      activeId = null;
+      mode = "list";
+      docUi.clearThumbCache();
+      host.redrawHeader();
+      return true;
+    }
+    if ("doc_form".equals(mode)) {
+      Runnable leave =
+          () -> {
+            docUi.clearDraft();
+            host.onDocumentDiscardOrClose();
+            mode = activeId != null ? "doc_detail" : "list";
+            host.redrawHeader();
+          };
+      if (docUi.draft != null && docUi.draft.dirty) {
+        Dialog dialog =
+            new AlertDialog.Builder(host.context())
+                .setTitle("放弃修改？")
+                .setNegativeButton("继续编辑", null)
+                .setPositiveButton("放弃", (d, w) -> leave.run())
+                .create();
+        host.showDialog(dialog, null);
+        return true;
+      }
+      leave.run();
       return true;
     }
     if (!"form".equals(mode)) return false;
@@ -282,14 +408,50 @@ final class CardsUi {
     return true;
   }
 
-  void renderList(LinearLayout list, List<BankCard> all, String query, boolean dual) {
+  void renderPage(LinearLayout container, List<BankCard> cards, List<IdDocument> documents) {
+    if ("doc_detail".equals(mode)) {
+      IdDocument doc = DocWalletUi.findDoc(documents, activeId);
+      if (doc == null) {
+        activeId = null;
+        mode = "list";
+        host.redrawHeader();
+        return;
+      }
+      docUi.renderDetail(
+          container,
+          doc,
+          () -> openDocEdit(doc),
+          () -> host.requestDeleteDocument(doc));
+      return;
+    }
+    if ("doc_form".equals(mode)) {
+      docUi.renderForm(
+          container,
+          documents,
+          () -> {
+            listEditing = false;
+            mode = activeId != null ? "doc_detail" : "list";
+            host.redrawHeader();
+          },
+          host::requestDeleteDocument);
+      return;
+    }
+    renderForm(container, cards);
+  }
+
+  void renderList(
+      LinearLayout list,
+      List<BankCard> allCards,
+      List<IdDocument> allDocs,
+      String query,
+      boolean dual) {
     clearViews();
     Context ctx = host.context();
     int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
     list.setClipChildren(false);
     list.setClipToPadding(false);
 
-    if (all.isEmpty()) {
+    if (allCards.isEmpty() && allDocs.isEmpty()) {
       listEditing = false;
       syncEditChrome();
       LinearLayout empty = ui.column();
@@ -307,45 +469,111 @@ final class CardsUi {
       empty.addView(badge, new LinearLayout.LayoutParams(ui.dp(56), ui.dp(56)));
 
       ui.space(empty, 14);
-      TextView label = ui.text("暂无银行卡", 14, Ui.MUTED);
+      TextView label = ui.text("暂无银行卡或证件", 14, Ui.MUTED);
       label.setGravity(Gravity.CENTER);
       empty.addView(label);
       list.addView(empty, new LinearLayout.LayoutParams(-1, -2));
       return;
     }
 
-    List<BankCard> visible = new ArrayList<>();
-    for (BankCard card : all) if (card.matches(query)) visible.add(card);
-    if (visible.isEmpty()) {
+    List<BankCard> visibleCards = new ArrayList<>();
+    for (BankCard card : allCards) if (card.matches(query)) visibleCards.add(card);
+    List<IdDocument> visibleDocs = new ArrayList<>();
+    for (IdDocument doc : allDocs) if (doc.matches(query)) visibleDocs.add(doc);
+
+    if (visibleCards.isEmpty() && visibleDocs.isEmpty()) {
       listEditing = false;
       syncEditChrome();
       LinearLayout none = ui.column();
       none.setGravity(Gravity.CENTER);
       none.setMinimumHeight(Math.max(ui.dp(200), (int) (screenH * 0.34f)));
-      TextView empty = ui.text("无匹配银行卡", 14, Ui.MUTED);
+      TextView empty = ui.text("无匹配卡片或证件", 14, Ui.MUTED);
       empty.setGravity(Gravity.CENTER);
       none.addView(empty);
       list.addView(none, new LinearLayout.LayoutParams(-1, -2));
       return;
     }
 
-    AccountGrid grid =
-        new AccountGrid(
-            ctx,
-            dual ? 2 : 1,
-            ui.dp(dual ? 10 : 14),
-            () -> {
-              if (!listEditing) {
-                setListEditing(true);
-                list.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-              }
-              return true;
-            },
-            (from, to) -> host.moveCards(visible, from, to));
-    grid.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(10));
-    for (BankCard card : visible) grid.addCard(walletCardView(card, dual));
-    list.addView(grid, new LinearLayout.LayoutParams(-1, -2));
-    setListEditing(listEditing && !all.isEmpty());
+    boolean showSectionTitles = !visibleCards.isEmpty() && !visibleDocs.isEmpty();
+
+    if (!visibleCards.isEmpty()) {
+      if (showSectionTitles) addSectionLabel(list, "银行卡");
+      AccountGrid cardGrid =
+          new AccountGrid(
+              ctx,
+              dual ? 2 : 1,
+              ui.dp(dual ? 10 : 14),
+              () -> {
+                if (!listEditing) {
+                  setListEditing(true);
+                  list.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                }
+                return true;
+              },
+              (from, to) -> host.moveCards(visibleCards, from, to));
+      cardGrid.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(10));
+      for (BankCard card : visibleCards) cardGrid.addCard(walletCardView(card, dual));
+      list.addView(cardGrid, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    if (!visibleDocs.isEmpty()) {
+      if (showSectionTitles) {
+        ui.space(list, 6);
+        addSectionLabel(list, "证件");
+      }
+      AccountGrid docGrid =
+          new AccountGrid(
+              ctx,
+              dual ? 2 : 1,
+              ui.dp(dual ? 10 : 14),
+              () -> {
+                if (!listEditing) {
+                  setListEditing(true);
+                  list.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                }
+                return true;
+              },
+              (from, to) -> host.moveDocuments(visibleDocs, from, to));
+      docGrid.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(10));
+      for (IdDocument doc : visibleDocs) {
+        docGrid.addCard(
+            docUi.walletDocView(
+                doc,
+                dual,
+                listEditing,
+                cardEyes,
+                cardMenus,
+                () -> openDocDetail(doc),
+                () -> showDocEditMenu(doc)));
+      }
+      list.addView(docGrid, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    setListEditing(listEditing && (!allCards.isEmpty() || !allDocs.isEmpty()));
+  }
+
+  private void addSectionLabel(LinearLayout list, String title) {
+    TextView lbl = ui.text(title, 12, Ui.MUTED);
+    lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+    lbl.setPadding(ui.dp(8), ui.dp(4), ui.dp(8), ui.dp(2));
+    list.addView(lbl);
+  }
+
+  private void showDocEditMenu(IdDocument doc) {
+    String[] labels = new String[] {"查看详情", "编辑证件", "删除证件"};
+    Dialog dialog =
+        new AlertDialog.Builder(host.context())
+            .setTitle(doc.title)
+            .setItems(
+                labels,
+                (d, which) -> {
+                  if (which == 0) openDocDetail(doc);
+                  else if (which == 1) openDocEdit(doc);
+                  else host.requestDeleteDocument(doc);
+                })
+            .setNegativeButton("取消", null)
+            .create();
+    host.showDialog(dialog, null);
   }
 
   private LinearLayout walletCardView(BankCard card, boolean dual) {
