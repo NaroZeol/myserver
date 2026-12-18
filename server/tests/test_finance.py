@@ -500,7 +500,8 @@ def test_deleted_foreign_account_can_be_edited_in_original_history_only(call):
 
 def test_shared_catalog_presets_are_accepted_without_creating_default_accounts(call):
     from modules.finance.catalog import CATALOG
-    assert len(CATALOG) == 81
+    assert len(CATALOG) == 94
+    assert any(entry['id'] == 'firstrade' and entry['name'] == '第一证券' for entry in CATALOG)
     assert len(call()['body']['sources']) == 9
     for entry in CATALOG:
         result = call('/finance/sources/catalog-test', 'PUT', dict(revision=call()['body']['revision'],

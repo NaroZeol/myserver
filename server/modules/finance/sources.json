@@ -1086,5 +1086,196 @@
       "Housing Provident Fund",
       "HPF"
     ]
+  },
+  {
+    "id": "firstrade",
+    "name": "第一证券",
+    "kind": "investment",
+    "color": "#00408B",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "第一證券",
+      "Firstrade",
+      "Firstrade Securities",
+      "FT"
+    ],
+    "website": "https://www.firstrade.com/"
+  },
+  {
+    "id": "webull",
+    "name": "微牛证券",
+    "kind": "investment",
+    "color": "#2B60F6",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "微牛",
+      "微牛證券",
+      "Webull",
+      "Webull Securities"
+    ],
+    "website": "https://www.webull.com/"
+  },
+  {
+    "id": "valcapital",
+    "name": "华盛证券",
+    "kind": "investment",
+    "color": "#E01535",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "华盛",
+      "华盛通",
+      "華盛證券",
+      "Valuable Capital",
+      "VBrokers"
+    ],
+    "website": "https://www.vbkr.com/"
+  },
+  {
+    "id": "usmart",
+    "name": "盈立证券",
+    "kind": "investment",
+    "color": "#048AFE",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "盈立",
+      "盈立證券",
+      "盈立智投",
+      "uSMART",
+      "uSMART Securities"
+    ],
+    "website": "https://www.usmart.hk/"
+  },
+  {
+    "id": "snowballx",
+    "name": "雪盈证券",
+    "kind": "investment",
+    "color": "#1867DC",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "雪盈",
+      "雪盈證券",
+      "Snowball X",
+      "Snowball Securities"
+    ],
+    "website": "https://www.snowballsecurities.com/"
+  },
+  {
+    "id": "etrade",
+    "name": "E*TRADE",
+    "kind": "investment",
+    "color": "#6945CC",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "E-Trade",
+      "ETRADE",
+      "Morgan Stanley E*TRADE",
+      "亿万证券"
+    ],
+    "website": "https://us.etrade.com/"
+  },
+  {
+    "id": "brightsmart",
+    "name": "耀才证券",
+    "kind": "investment",
+    "color": "#EB8214",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "耀才",
+      "耀才證券",
+      "Bright Smart",
+      "Bright Smart Securities"
+    ],
+    "website": "https://www.bsgroup.com.hk/"
+  },
+  {
+    "id": "gtja",
+    "name": "国泰君安证券",
+    "kind": "investment",
+    "color": "#1B4B91",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "国泰君安",
+      "国泰海通",
+      "君弘",
+      "國泰君安",
+      "Guotai Junan",
+      "GTJA"
+    ],
+    "website": "https://www.gtja.com/"
+  },
+  {
+    "id": "haitong",
+    "name": "海通证券",
+    "kind": "investment",
+    "color": "#0070C0",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "海通",
+      "海通證券",
+      "e海通财",
+      "Haitong",
+      "Haitong Securities"
+    ],
+    "website": "https://www.htsec.com/"
+  },
+  {
+    "id": "ebscn",
+    "name": "光大证券",
+    "kind": "investment",
+    "color": "#4B2D83",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "光大证券账户",
+      "金阳光",
+      "光大證券",
+      "Everbright Securities",
+      "EBSCN"
+    ],
+    "website": "https://www.ebscn.com/"
+  },
+  {
+    "id": "foundersc",
+    "name": "方正证券",
+    "kind": "investment",
+    "color": "#C8251E",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "方正",
+      "小方",
+      "方正證券",
+      "Founder Securities"
+    ],
+    "website": "https://www.foundersc.com/"
+  },
+  {
+    "id": "cjsc",
+    "name": "长江证券",
+    "kind": "investment",
+    "color": "#C8102E",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "长江",
+      "长江e号",
+      "長江證券",
+      "Changjiang Securities",
+      "CJSC"
+    ],
+    "website": "https://www.95579.com/"
+  },
+  {
+    "id": "ths",
+    "name": "同花顺",
+    "kind": "investment",
+    "color": "#E62E2D",
+    "tint": "#F4F3F0",
+    "aliases": [
+      "同花顺爱基金",
+      "爱基金",
+      "同花順",
+      "10jqka",
+      "Tonghuashun",
+      "THS"
+    ],
+    "website": "https://www.10jqka.com.cn/"
   }
 ]

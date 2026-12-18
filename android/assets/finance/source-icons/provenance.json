@@ -882,5 +882,135 @@
     "sha256": "4e66220ab6f4844c31fdd5781112beca22aa2b9a98fd0ef6caabc1c7e5e697a1",
     "bytes": 6077,
     "processing": "Vector squircle house and currency mark rendered as a 96 × 96 transparent PNG"
+  },
+  {
+    "id": "firstrade",
+    "upstream": "https://www.firstrade.com/apple-touch-icon.png",
+    "license": "Official website icon; trademark rights belong to the owner",
+    "upstream_sha256": "6c9ad9c4ada9adf6c88f82f027fec3e6784b50a518d922a4c9551dedbb53b74c",
+    "file": "firstrade.png",
+    "sha256": "12b11e9e249c32488b1f74c806c96dd5d3d519905844606004836b34901940d6",
+    "bytes": 3017,
+    "processing": "Fit official icon within a 96 × 96 transparent rounded PNG"
+  },
+  {
+    "id": "webull",
+    "upstream": "https://wbstatic.webullfintech.com/app/picture/10013412eaf600e19ce46544f91cb5d8.png",
+    "license": "Official website icon; trademark rights belong to the owner",
+    "upstream_sha256": "82ccf64580b8feeef52f0e5da504d9f7d521330f00fe33fc1bf26d1bec4f0d64",
+    "file": "webull.png",
+    "sha256": "be0fe18fe078f4c7912ebbe40470a2aead861cbbd0d70f307fe73d6e40aa8d8c",
+    "bytes": 3334,
+    "processing": "Fit official icon within a 96 × 96 transparent PNG"
+  },
+  {
+    "id": "valcapital",
+    "upstream": "local:identifier-badge",
+    "website": "https://www.vbkr.com/",
+    "license": "Project-generated neutral identifier; not an official provider logo",
+    "file": "valcapital.png",
+    "sha256": "af9f50e1d7a48792aa1212263720d839cb687c1387457b05fdfb213a1e66e159",
+    "bytes": 1555,
+    "processing": "Typeset Latin identifier on neutral rounded tile"
+  },
+  {
+    "id": "usmart",
+    "upstream": "https://www.usmart.hk/hk/favicon/favicon.ico",
+    "license": "Official website icon; trademark rights belong to the owner",
+    "upstream_sha256": "17c2357128351a59ffb46d8ce1be0d333625a085aec087cc32a8540fedf2fb4e",
+    "file": "usmart.png",
+    "sha256": "820f56bbb07064cf93a0c430cdc639825b5e829e41d726f9e3bf38364920eb20",
+    "bytes": 6351,
+    "processing": "Fit official icon within a 96 × 96 transparent rounded PNG"
+  },
+  {
+    "id": "snowballx",
+    "upstream": "https://cdn.snowballsecurities.com/_next/_static/assets/favicon-96x96.png",
+    "license": "Official website icon; trademark rights belong to the owner",
+    "upstream_sha256": "565564ab2ec4cd8047840d429d3238c195431a445b6e37630cac5c2d456a7002",
+    "file": "snowballx.png",
+    "sha256": "5c875b651ec48183b053afbe401d8351bfa7111dbb336f87d7852944109b5271",
+    "bytes": 6995,
+    "processing": "Fit official icon within a 96 × 96 transparent PNG"
+  },
+  {
+    "id": "etrade",
+    "upstream": "https://cdn2.etrade.net/1/21123117210.0/aempros/content/dam/etrade/global/pagemeta/images/apple-touch-icon.png",
+    "license": "Official website icon; trademark rights belong to the owner",
+    "upstream_sha256": "4dc61997399d079aefe518e3c84f2ed4daafb8783ad8026f483d6752d09f07ac",
+    "file": "etrade.png",
+    "sha256": "296a26a710ab8385d1621b97e60ccb667108347307143502a079a5125adff0f9",
+    "bytes": 5511,
+    "processing": "Fit official icon within a 96 × 96 transparent PNG"
+  },
+  {
+    "id": "brightsmart",
+    "upstream": "https://www.bsgroup.com.hk/images/apple-touch-icon-114x114.png",
+    "license": "Official website icon; trademark rights belong to the owner",
+    "upstream_sha256": "e5e80bef011286119178a1d08b41130437ff1a01faf8600ca73e2ebc5eae8683",
+    "file": "brightsmart.png",
+    "sha256": "2ae961bd1d2811fe17c6cceae1dcc4be1f0fac8208f597001160294e39e8d2fa",
+    "bytes": 10479,
+    "processing": "Fit official icon within a 96 × 96 transparent PNG"
+  },
+  {
+    "id": "haitong",
+    "upstream": "local:identifier-badge",
+    "website": "https://www.htsec.com/",
+    "license": "Project-generated neutral identifier; not an official provider logo",
+    "file": "haitong.png",
+    "sha256": "615cdd37ecaf724a21c852106c6df410721e6477e0e9335b483dac3a2f3b1651",
+    "bytes": 1204,
+    "processing": "Typeset Latin identifier on neutral rounded tile"
+  },
+  {
+    "id": "cjsc",
+    "upstream": "local:identifier-badge",
+    "website": "https://www.95579.com/",
+    "license": "Project-generated neutral identifier; not an official provider logo",
+    "file": "cjsc.png",
+    "sha256": "678cbad0908f3f410f47d410f380e8ade62609e11b9b0639d50a456534c7f9f3",
+    "bytes": 1373,
+    "processing": "Typeset Latin identifier on neutral rounded tile"
+  },
+  {
+    "id": "ths",
+    "upstream": "https://s.thsi.cn/cd/news-p-fe-app-news-flow-home/home/_next/static/media/icon.14a881d7.ico",
+    "license": "Official website icon; trademark rights belong to the owner",
+    "upstream_sha256": "9dfae1ba3f7dd6b387ec042bd3204306c41505091f04692b47c3076ae299904d",
+    "file": "ths.png",
+    "sha256": "0e8f80298d9982aa9e2afc61d888893185da3d3d637425c6f968ad2dc9e8c29e",
+    "bytes": 9959,
+    "processing": "Fit official icon within a 96 × 96 transparent PNG"
+  },
+  {
+    "id": "gtja",
+    "upstream": "local:identifier-badge",
+    "website": "https://www.gtja.com/",
+    "license": "Project-generated neutral identifier; not an official provider logo",
+    "file": "gtja.png",
+    "sha256": "0ac190dcaac7b13c8efe245558db5e188b01f02e53c52e243a3ddffdba1354ec",
+    "bytes": 1344,
+    "processing": "Typeset Latin identifier on neutral rounded tile"
+  },
+  {
+    "id": "ebscn",
+    "upstream": "local:identifier-badge",
+    "website": "https://www.ebscn.com/",
+    "license": "Project-generated neutral identifier; not an official provider logo",
+    "file": "ebscn.png",
+    "sha256": "3b0e1b93957aaa9b7c9e1958f938f764ccb07718aa698d34e8158bb51acb8971",
+    "bytes": 1353,
+    "processing": "Typeset Latin identifier on neutral rounded tile"
+  },
+  {
+    "id": "foundersc",
+    "upstream": "local:identifier-badge",
+    "website": "https://www.foundersc.com/",
+    "license": "Project-generated neutral identifier; not an official provider logo",
+    "file": "foundersc.png",
+    "sha256": "f7bc8f14b463947272fcf39c60bad09b482c9c724106e4abd2a2a75fb2d3a353",
+    "bytes": 1071,
+    "processing": "Typeset Latin identifier on neutral rounded tile"
   }
 ]
