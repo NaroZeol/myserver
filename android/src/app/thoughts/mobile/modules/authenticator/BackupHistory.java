@@ -207,9 +207,8 @@ final class BackupHistory extends Dialog {
     Window window = getWindow();
     window.setLayout(-1, -1);
     window.setBackgroundDrawable(new ColorDrawable(Ui.PAPER));
-    window.addFlags(
-        WindowManager.LayoutParams.FLAG_SECURE
-            | WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+    window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+    app.thoughts.mobile.core.PrivacySettings.applySecureFlag(getContext(), window);
     window.setStatusBarColor(Ui.PAPER);
     window.setNavigationBarColor(Ui.PAPER);
     renderFilters();

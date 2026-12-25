@@ -345,9 +345,7 @@ public final class ServerFeature extends Ui implements Feature {
       .setPositiveButton("授权并连接", null)
       .create();
     dialog.setOnShowListener(d -> {
-      dialog
-        .getWindow()
-        .addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+      app.thoughts.mobile.core.PrivacySettings.applySecureFlag(activity, dialog.getWindow());
       dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
         if (password.length() == 0) {
           password.setError("请输入服务器密码");

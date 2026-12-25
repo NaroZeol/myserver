@@ -199,7 +199,7 @@ final class FinanceCompare extends FinanceUi {
                 })
             .setNegativeButton("取消", null)
             .create();
-    picker.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    app.thoughts.mobile.core.PrivacySettings.applySecureFlag(activity, picker.getWindow());
     picker.show();
   }
 

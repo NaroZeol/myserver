@@ -61,8 +61,8 @@ public final class TerminalActivity extends Activity {
     getWindow().setStatusBarColor(BACKGROUND);
     getWindow().setNavigationBarColor(BACKGROUND);
     getWindow().getDecorView().setSystemUiVisibility(0);
-    // Terminal output can include passwords or tokens; do not expose it in recent-app snapshots.
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    // Terminal output can include passwords or tokens; hide it in recent-app snapshots when enabled.
+    app.thoughts.mobile.core.PrivacySettings.applySecureFlag(this, getWindow());
     LinearLayout root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
     root.setBackgroundColor(BACKGROUND);
@@ -501,7 +501,7 @@ public final class TerminalActivity extends Activity {
       .setPositiveButton("连接", null)
       .create();
     dialog.setOnShowListener(d -> {
-      dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      app.thoughts.mobile.core.PrivacySettings.applySecureFlag(this, dialog.getWindow());
       dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
         if (password.length() == 0) {
           password.setError("请输入密码");

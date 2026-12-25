@@ -160,7 +160,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
   }
 
   public void render(LinearLayout surface) {
-    activity.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    app.thoughts.mobile.core.PrivacySettings.applySecureFlag(activity, activity.getWindow());
     checkProfile();
     if (host.serverProfile() == null) {
       surface.addView(text("尚未连接服务器", 14, MUTED));
@@ -1254,7 +1254,7 @@ public final class FinanceFeature extends FinanceUi implements Feature {
   }
 
   private void showDialog(AlertDialog dialog) {
-    dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    app.thoughts.mobile.core.PrivacySettings.applySecureFlag(activity, dialog.getWindow());
     dialog.show();
   }
 

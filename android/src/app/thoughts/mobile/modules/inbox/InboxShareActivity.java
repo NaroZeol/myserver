@@ -53,7 +53,7 @@ public final class InboxShareActivity extends Activity implements Feature.Host {
 
   public void onCreate(Bundle state) {
     super.onCreate(state);
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    app.thoughts.mobile.core.PrivacySettings.applySecureFlag(this, getWindow());
     store = new InboxStore(this);
     ui = new Ui(this);
     try {

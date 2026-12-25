@@ -116,6 +116,24 @@ public final class AuthenticatorUiChecks extends Instrumentation {
                           & WindowManager.LayoutParams.FLAG_SECURE)
                       != 0,
                   "secure window"));
+      runOnMainSync(
+          () -> {
+            check(
+                app.thoughts.mobile.core.PrivacySettings.blockScreenshots(screen),
+                "screenshot blocking enabled by default");
+            try {
+              app.thoughts.mobile.core.PrivacySettings.setBlockScreenshots(screen, false);
+              app.thoughts.mobile.core.PrivacySettings.applySecureFlag(screen, screen.getWindow());
+              check(
+                  (screen.getWindow().getAttributes().flags
+                          & WindowManager.LayoutParams.FLAG_SECURE)
+                      == 0,
+                  "FLAG_SECURE cleared when screenshot blocking disabled");
+            } finally {
+              app.thoughts.mobile.core.PrivacySettings.setBlockScreenshots(screen, true);
+              app.thoughts.mobile.core.PrivacySettings.applySecureFlag(screen, screen.getWindow());
+            }
+          });
       // Install a synthetic in-memory vault. No production key or persisted personal data is
       // touched.
       Vault sample = new Vault();

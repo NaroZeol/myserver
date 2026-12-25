@@ -173,7 +173,7 @@ public final class InboxFeature extends Ui implements Feature {
     if (remoteThumbnails == null) remoteThumbnails = new InboxThumbnails(
       activity
     );
-    activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    app.thoughts.mobile.core.PrivacySettings.applySecureFlag(activity, activity.getWindow());
     listen();
     if (!detailId.isEmpty()) {
       renderDetail(surface);

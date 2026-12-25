@@ -272,12 +272,19 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
   }
 
   private void protectWindow() {
-    if (secureOwned) return;
-    secureBefore =
-        (activity().getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)
-            != 0;
-    activity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-    secureOwned = true;
+    if (app.thoughts.mobile.core.PrivacySettings.blockScreenshots(this)) {
+      if (!secureOwned) {
+        secureBefore =
+            (activity().getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)
+                != 0;
+      }
+      activity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      secureOwned = true;
+    } else {
+      activity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      secureOwned = false;
+      secureBefore = false;
+    }
   }
 
   public void pause() {
@@ -1030,10 +1037,14 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
 
   private void securityMenu() {
     boolean enabled = protectedMode();
+    String screenshotLabel =
+        "禁止截图 · " + app.thoughts.mobile.core.PrivacySettings.label(this);
     String[] choices =
         vault == null
-            ? new String[] {"生物验证 · " + (enabled ? "已启用" : "未启用")}
-            : new String[] {"生物验证 · " + (enabled ? "已启用" : "未启用"), "修改备份口令"};
+            ? new String[] {"生物验证 · " + (enabled ? "已启用" : "未启用"), screenshotLabel}
+            : new String[] {
+              "生物验证 · " + (enabled ? "已启用" : "未启用"), screenshotLabel, "修改备份口令"
+            };
     show(
         new AlertDialog.Builder(this)
             .setTitle("安全设置")
@@ -1041,6 +1052,19 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
                 choices,
                 (d, which) -> {
                   if (which == 1) {
+                    show(
+                        app.thoughts.mobile.core.PrivacySettings.createToggleDialog(
+                            this,
+                            () -> {
+                              protectWindow();
+                              status(
+                                  app.thoughts.mobile.core.PrivacySettings.blockScreenshots(this)
+                                      ? "已开启禁止截图"
+                                      : "已关闭禁止截图");
+                            }));
+                    return;
+                  }
+                  if (which == 2) {
                     changePassword();
                     return;
                   }
@@ -1371,7 +1395,7 @@ public final class AuthenticatorFeature extends ContextWrapper implements Featur
           dialogs.remove(dialog);
         });
     dialogs.add(dialog);
-    dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    app.thoughts.mobile.core.PrivacySettings.applySecureFlag(this, dialog.getWindow());
     dialog.show();
   }
 

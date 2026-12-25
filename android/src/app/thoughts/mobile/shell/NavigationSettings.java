@@ -109,7 +109,8 @@ public final class NavigationSettings extends Ui {
     window.setDimAmount(.30f);
     window.setWindowAnimations(android.R.style.Animation_InputMethod);
     if ((activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE)
-        != 0) {
+            != 0
+        && app.thoughts.mobile.core.PrivacySettings.blockScreenshots(activity)) {
       window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
 

@@ -122,7 +122,7 @@ final class FinanceAccountPicker extends FinanceUi {
     dialog.setContentView(root);
     Window window = dialog.getWindow();
     window.setLayout(-1, -1);
-    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    app.thoughts.mobile.core.PrivacySettings.applySecureFlag(activity, window);
     window.setStatusBarColor(PAPER);
     window.setNavigationBarColor(PAPER);
     window

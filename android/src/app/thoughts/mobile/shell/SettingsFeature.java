@@ -3,6 +3,7 @@ package app.thoughts.mobile.shell;
 import android.app.AlertDialog;
 import android.widget.LinearLayout;
 import app.thoughts.mobile.core.Feature;
+import app.thoughts.mobile.core.PrivacySettings;
 import app.thoughts.mobile.core.Ui;
 import app.thoughts.mobile.modules.server.MonitorSettings;
 
@@ -31,6 +32,18 @@ public final class SettingsFeature extends Ui implements Feature {
         navigation.startupLabel(),
         navigation::chooseStartup);
     setting(general, "自定义导航栏", navigation.pinnedModules().size() + " 个模块", navigation::edit);
+    setting(
+        general,
+        "禁止截图",
+        PrivacySettings.label(activity),
+        () ->
+            PrivacySettings.createToggleDialog(
+                    activity,
+                    () -> {
+                      PrivacySettings.applySecureFlag(activity, activity.getWindow());
+                      host.redraw();
+                    })
+                .show());
     LinearLayout monitoring = card(surface, "监控", "");
     setting(
         monitoring,

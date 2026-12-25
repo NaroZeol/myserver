@@ -48,7 +48,7 @@ public final class CapabilityEnrollment {
       .setPositiveButton("启用", null)
       .create();
     dialog.setOnShowListener(ignored -> {
-      dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      app.thoughts.mobile.core.PrivacySettings.applySecureFlag(host.activity(), dialog.getWindow());
       dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
         byte[] secret = reuseKey
           ? null

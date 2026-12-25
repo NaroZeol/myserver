@@ -34,7 +34,7 @@ final class QrCamera extends Dialog implements SurfaceHolder.Callback {
 
   protected void onCreate(Bundle state) {
     super.onCreate(state);
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    app.thoughts.mobile.core.PrivacySettings.applySecureFlag(activity, getWindow());
     LinearLayout layout = new LinearLayout(activity);
     layout.setOrientation(LinearLayout.VERTICAL);
     layout.setBackgroundColor(0xff141414);

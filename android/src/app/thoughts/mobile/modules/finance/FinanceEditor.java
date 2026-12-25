@@ -178,7 +178,7 @@ final class FinanceEditor extends FinanceUi {
     window.setSoftInputMode(
         WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    app.thoughts.mobile.core.PrivacySettings.applySecureFlag(activity, window);
     form.setFocusableInTouchMode(true);
     form.requestFocus();
     dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> save());
@@ -581,7 +581,7 @@ final class FinanceEditor extends FinanceUi {
               .setView(form)
               .setPositiveButton("完成", null)
               .create();
-      settings.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      app.thoughts.mobile.core.PrivacySettings.applySecureFlag(activity, settings.getWindow());
       settings.setOnDismissListener(ignored -> detach(rateInput));
       settings.show();
     }
@@ -806,7 +806,7 @@ final class FinanceEditor extends FinanceUi {
                     else checked.setChecked(true);
                   })
               .create();
-      menu.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      app.thoughts.mobile.core.PrivacySettings.applySecureFlag(activity, menu.getWindow());
       menu.show();
     }
 

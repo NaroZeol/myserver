@@ -43,7 +43,7 @@ public final class InboxPreviewActivity extends Activity {
 
   public void onCreate(Bundle state) {
     super.onCreate(state);
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    app.thoughts.mobile.core.PrivacySettings.applySecureFlag(this, getWindow());
     getWindow().setStatusBarColor(0xff1c1d20);
     getWindow().setNavigationBarColor(0xff1c1d20);
     getWindow().getDecorView().setSystemUiVisibility(0);

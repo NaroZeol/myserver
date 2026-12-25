@@ -476,7 +476,7 @@ final class DocWalletUi {
                 })
             .create();
     if (dialog.getWindow() != null) {
-      dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      app.thoughts.mobile.core.PrivacySettings.applySecureFlag(ctx, dialog.getWindow());
     }
     host.showDialog(dialog, null);
   }
@@ -848,7 +848,7 @@ final class DocWalletUi {
     Dialog dialog = new Dialog(ctx, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
     dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
     if (dialog.getWindow() != null) {
-      dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      app.thoughts.mobile.core.PrivacySettings.applySecureFlag(ctx, dialog.getWindow());
     }
 
     LinearLayout root = new LinearLayout(ctx);
@@ -1157,7 +1157,7 @@ final class DocWalletUi {
             .setPositiveButton("解析填入", null)
             .create();
     if (dialog.getWindow() != null) {
-      dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+      app.thoughts.mobile.core.PrivacySettings.applySecureFlag(ctx, dialog.getWindow());
     }
     dialog.setOnShowListener(
         d ->
