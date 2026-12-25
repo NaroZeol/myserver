@@ -88,11 +88,20 @@ public final class FinanceUiChecks {
     int previousWindow = value.getWindowId();
     boolean handled = value.performAction(AccessibilityNodeInfo.ACTION_CLICK);
     test.waitForIdleSync();
-    AccessibilityNodeInfo nextWindow = test.getUiAutomation().getRootInActiveWindow();
-    // Opening a dialog can detach the clicked node before the accessibility reply arrives.
-    // The new window and subsequent flow assertions verify the action in that case.
-    check(handled || (nextWindow != null && nextWindow.getWindowId() != previousWindow),
-        "Cannot click " + label);
+    // Opening a dialog can detach the clicked node before the accessibility reply arrives,
+    // and WindowManager focus updates can lag on slow software-rendered emulators.
+    if (!handled) {
+      long deadline = System.nanoTime() + 5_000_000_000L;
+      do {
+        AccessibilityNodeInfo nextWindow = test.getUiAutomation().getRootInActiveWindow();
+        if (nextWindow != null && nextWindow.getWindowId() != previousWindow) {
+          handled = true;
+          break;
+        }
+        Thread.sleep(50);
+      } while (System.nanoTime() < deadline);
+    }
+    check(handled, "Cannot click " + label);
 
   }
 
